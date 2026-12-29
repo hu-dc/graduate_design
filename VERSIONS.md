@@ -12,3 +12,4 @@
 | [v0.21.5](https://github.com/hu-dc/graduate_design/tree/v0.21.5) | `week21/f` | 弱几何、故障回退与计算开销 | 退化诊断 |
 | [v0.21.6](https://github.com/hu-dc/graduate_design/tree/v0.21.6) | `week21/g` | 空间漂移与回环创新门控 | 离线筛选 |
 | [v0.21.7](https://github.com/hu-dc/graduate_design/tree/v0.21.7) | `week21/h` | 自适应多约束融合 | 正式基线 |
+| [v0.21.8](https://github.com/hu-dc/graduate_design/tree/v0.21.8) | `week21/i` | 重力轴投影与随动旋转回环 | 旋转约束 |

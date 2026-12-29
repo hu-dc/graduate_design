@@ -141,6 +141,7 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   if(mode.find("gate")!=std::string::npos)ci=ci&&validity>.70;
   gravityL=mon.recent;av=obs;
   spatial.step(s.lidar(),u,av,ci&&groundOK&&!during("noise",time,.3),option("dual"),time);
+  if(!option("every")&&spatial.frame%3!=1&&dif<.008&&validity>=.5){ci=false;return;}
   if(!option("dense")&&spatial.frame%3!=1){if(!groundOK)patches.clear();return;}
   if(!ci||!groundOK||mode.find("plane")==std::string::npos||during("noise",time,.3)){
     if(!groundOK)patches.clear();
@@ -287,6 +288,11 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
   if(!safeNoise(S))return false;
   if(option("limit"))K.topRows(2)*=.10;
   if(option("weak"))K.topRows(2)*=weak;
+  // Restrict only the ground column before the Joseph covariance update.
+  if(active&&!option("coupled")){
+   double k=u.dot(K.block<3,1>(0,2));
+   K.col(2).setZero(); K.block<3,1>(0,2)=u*k;
+  }
   if(useSpace)spatial.applied=u.dot(K.block<3,1>(0,n0))*b[n0];
   dx=K*b;M I=M::Identity(23,23)-K*H;
   Q=I*A*I.transpose()+K*N*K.transpose();shift=dx.head(3).norm();

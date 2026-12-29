@@ -1,0 +1,58 @@
+from measure_h import *
+import time
+def estimates(z,g):
+ X=z['X'];p=X[:,:3,3];q=z['ns'];P=z['plane'];u=z['u']
+ dp=np.diff(p,axis=0,prepend=p[:1]);dt=np.diff(q,prepend=q[0])
+ a=np.linalg.norm(g-u,axis=1)<.055
+ g=np.where(a[:,None],g,u)
+ tilt=np.sum((g-u)*dp,axis=1)
+ tilt[1:]=np.sum(((g[:-1]+g[1:])*.5-u)*dp[1:],axis=1)
+ tilt[(dt>3e8)|(np.linalg.norm(dp,axis=1)>.18)]=0
+ base=np.cumsum(tilt)
+ good=np.isfinite(P).all(axis=1)&(P[:,4]>=30)&(P[:,5]<.006)
+ ii=np.where(good)[0];i=ii[:-1];j=ii[1:]
+ dx=p[j]-p[i];dn=np.linalg.norm(P[j,:3]-P[i,:3],axis=1)
+ ok=(dn<.012)&(q[j]-q[i]<=1.2e9)&(np.linalg.norm(dx,axis=1)<.85)
+ gap=np.linalg.norm(P[:,:3]-g,axis=1)
+ flat=(gap[i]<.007)&(gap[j]<.007)
+ d=P[j,3]-P[i,3]-dx@u
+ trend=(base[j]-base[i]);res=d-trend
+ # Interior sloped patches use signed plane heights with no flat-world assumption.
+ slope=P[i,:3]-g[i]+P[j,:3]-g[j]
+ dh=d-.5*np.sum(slope*dx,axis=1)
+ def correction(v,mask):
+  y=np.zeros(len(q));y[j]=np.where(mask&ok&(abs(v)<.018),v,0.)
+  return np.cumsum(y)
+ return dict(gravity=base,ground=correction(d,flat),unguarded=base+correction(res,ok),protect=base+correction(res,flat),incline=base+correction(np.where(flat,res,.5*(dh-trend)),ok))
+def one_v(n):
+ z=dict(np.load((prior if n in ns[:2]else H)/'data/measurements'/(n+'.npz')))
+ p=R/'week21d/outputs/B'/n if n in ns[:2]else O/'B'/n
+ ex=f.frames(p,n)[0].extrinsic;q=z['ns'];X=z['X']
+ v=np.fromfile((R/'week21h/outputs/ciFsplitwalkhighplanefastspect-audit'/n/'vqf.bin'),'f8').reshape(-1,4)
+ ix=np.searchsorted(v[:,0],q*1e-9+1e-10,side='right')-1
+ assert min(ix)>=0
+ g=(X[:,:3,:3]@ex[:3,:3].T@v[ix,1:,None])[:,:,0]
+ st=time.perf_counter();out=estimates(z,g);elapsed=time.perf_counter()-st
+ cut=len(q)//2
+ short={k:(a[:cut]if k in ['ns','X','plane']else a) for k,a in z.items()}
+ for k,w in estimates(short,g[:cut]).items():assert np.allclose(w,out[k][:cut],atol=1e-10,rtol=0)
+ np.savez_compressed(Z/'data'/(n+'.npz'),ns=q,**out)
+ if n in ns[:2]:
+  T=f.gt(n,q,ex);Y=T[0]@np.linalg.inv(X[0])@X
+ else:
+  y=np.load(D/'formal'/n/'paths.npz');T=y['truth'];Y=y['B'];ids=q.searchsorted(y['t']);assert np.array_equal(q[ids],y['t'])
+  q=y['t'];out={k:x[ids]-x[ids[0]]for k,x in out.items()}
+ paths={}
+ for k,w in out.items():
+  paths[k]=Y.copy();paths[k][:,2,3]+=w
+ s=score(n,q,T,paths);h=[] if n in ns[:2]else f.terrain(n,q,T,paths)[0]
+ if n in ns[:2]:assert all(x['pairs']==97 for x in s)
+ return s,h,dict(run=n,N=len(X),ms=elapsed*1000)
+if __name__=='__main__':
+ a=[];b=[];c=[]
+ for n in ns:
+  s,h,t=one_v(n);a+=s;b+=h;c.append(t)
+ for name,rows in [('output',a),('levels',b),('overhead',c)]:save(Z/('data/'+name+'.csv'),rows)
+ for k in sorted(set(r['mode']for r in a)):
+  x=[v for v in b if v['mode']==k and v['required']]
+  print(k,len(x),sum(v['ok']for v in x),sum(v['ok']and abs(v['truth'])<.1 for v in x),[round(v['loop'],2)for v in a if v['mode']==k and v['run']in ns[:2]])
