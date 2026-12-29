@@ -6,3 +6,4 @@
 |---|---|---|---|
 | [v0.21.0](https://github.com/hu-dc/graduate_design/tree/v0.21.0) | `baseline/go2` | Go2 腿部里程计与激光惯导 | 基础工程 |
 | [v0.21.1](https://github.com/hu-dc/graduate_design/tree/v0.21.1) | `week21/b` | 高度漂移和回环形变 | 高度诊断 |
+| [v0.21.2](https://github.com/hu-dc/graduate_design/tree/v0.21.2) | `week21/c` | 足端接触与地面相对高度 | 离线候选 |
