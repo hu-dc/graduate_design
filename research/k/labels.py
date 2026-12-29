@@ -1,0 +1,4 @@
+from summary import *
+labels=dict(zip(modes,'激光惯导 激光惯导与腿速融合 初版输出高度修正 姿态地面融合 激光惯导与回环 腿速融合与回环 同源姿态腿速航位推算 空间高度前端 随动旋转回环 百倍航向回环 创新门控回环 纵向校正与多尺度高度 纵向校正半权重 全方向校正 去纵向校正 去高度融合 仅用速度补偿高度 固定等权高度 去几何谱权重 仅用几何谱权重 去速度比例标定 纵向与高度校正加百倍航向 纵向与高度校正加门控回环 纵向与高度校正无回环'.split()))
+en=dict(zip(modes,['Lidar–inertial','Leg-aided lidar–inertial','Earlier output correction','Attitude and ground fusion','Lidar–inertial with loops','Leg fusion with loops','Leg dead reckoning with shared attitude','Spatial height frontend','Adaptive rotation loops','Yaw prior ×100','Innovation gate','Longitudinal and multiscale height','Half longitudinal gain','All-axis correction','No longitudinal correction','No height fusion','Velocity-based height only','Equal height weights','No spectral weighting','Spectral weighting only','No speed calibration','Correction with yaw prior ×100','Correction with gated loops','Correction without loops']))
+assert len(labels)==len(modes) and labels['full'].startswith('纵向')

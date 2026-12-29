@@ -14,3 +14,4 @@
 | [v0.21.7](https://github.com/hu-dc/graduate_design/tree/v0.21.7) | `week21/h` | 自适应多约束融合 | 正式基线 |
 | [v0.21.8](https://github.com/hu-dc/graduate_design/tree/v0.21.8) | `week21/i` | 重力轴投影与随动旋转回环 | 旋转约束 |
 | [v0.21.9](https://github.com/hu-dc/graduate_design/tree/v0.21.9) | `week21/j` | 速度补偿重力与历史高度锚 | 在线高度 |
+| [v0.21.10](https://github.com/hu-dc/graduate_design/tree/v0.21.10) | `week21/k` | 纵向位移与多尺度高度 | 离线对照 |
