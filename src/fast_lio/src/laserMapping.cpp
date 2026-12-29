@@ -32,6 +32,7 @@
 // CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
+#include "terrain.hpp"
 #include <omp.h>
 #include <mutex>
 #include <math.h>
@@ -397,6 +398,81 @@ bool sync_packages(MeasureGroup &meas)
 }
 
 int process_increments = 0;
+
+namespace terrain {
+Pose poseOf(const state_ikfom &s){return {s.pos,s.offset_T_L_I,s.vel,s.rot.toRotationMatrix(),s.offset_R_L_I.toRotationMatrix()};}
+static M priorP;
+static state_ikfom saved;
+static double re=0,ce=0,me=0;
+static int add=0,removeCount=0,matchCount=0;
+static bool refreshing=false;
+static std::vector<int> ids,freeIds;
+static std::vector<int>* current=nullptr;
+void before(){
+ if(f.audit&&priorP.size()){
+   Eigen::Matrix<double,23,1> dx;kf.get_x().boxminus(dx,saved);
+   re=dx.norm();ce=(kf.get_P()-priorP).norm();
+ }
+}
+void begin(double support){
+ if(!f.enabled)return;
+ auto &s=kf.get_x();auto a=poseOf(s);V acc=V::Zero();double elapsed=0;
+ for(auto &im:Measures.imu){
+  double tm=get_time_sec(im->header.stamp);
+  double dt=std::clamp(tm-f.accTime,0.,.008);
+  f.accTime=tm;
+  V v(im->linear_acceleration.x,im->linear_acceleration.y,im->linear_acceleration.z);
+  V w(im->angular_velocity.x,im->angular_velocity.y,im->angular_velocity.z);
+  double angle=w.norm()*(tm-lidar_end_time);
+  if(w.norm()>1e-9)v=Eigen::AngleAxisd(angle,w.normalized())*v;
+  acc+=dt*(a.r*v);elapsed+=dt;
+ }
+ V u(-s.grav[0],-s.grav[1],-s.grav[2]);std::vector<V> cloud;cloud.reserve(feats_down_size);
+ for(auto&v:*feats_down_body)cloud.emplace_back(v.x,v.y,v.z);
+ f.prepare(lidar_end_time,a,u,cloud,acc,elapsed,support);
+}
+void commit(){
+ refreshing=false;me=0;add=removeCount=matchCount=0;ids.clear();freeIds.clear();
+ if(f.enabled){
+ auto s=kf.get_x();auto C=kf.get_P();M P=C;f.pre=P.trace();X delta;M Q;
+ int committed=f.joint&&f.n?2:0;
+ if(f.solve(poseOf(s),P,delta,Q)){
+  auto x=s;Eigen::Matrix<double,23,1> step=delta;x.boxplus(step);
+  M T=M::Identity(23,23);
+  for(const auto &entry:x.SO3_state){
+    const MTK::vect<3,double> v(step.segment<3>(entry.first));
+    T.block<3,3>(entry.first,entry.first)=MTK::A_matrix(v).transpose();
+  }
+  for(const auto &entry:x.S2_state){
+    const MTK::vect<2,double> v(step.segment<2>(entry.first));
+    Eigen::Matrix<double,2,3> nx;Eigen::Matrix<double,3,2> mx;
+    x.S2_Nx_yy(nx,entry.first);s.S2_Mx(mx,v,entry.first);T.block<2,2>(entry.first,entry.first)=nx*mx;
+  }
+  M q=T*Q*T.transpose();C=.5*(q+q.transpose());
+  f.pmin=terrain::minimum(C);
+  if(f.pmin>=-1e-10&&C.allFinite()&&research::validateLegCandidate(x)){
+    kf.change_x(x);kf.change_P(C);committed=1;
+  }
+ }
+ state_point=kf.get_x();f.finish(poseOf(state_point),kf.get_P(),committed);
+ refreshing=(committed&&f.mode!="stale")||(!f.shadow&&f.active&&f.mode!="stale")||f.mode=="split";
+ }
+ if(f.audit){priorP=kf.get_P();saved=kf.get_x();}
+}
+}
+void terrainPoint(int index,float x,float y,float z,int op){
+ using namespace terrain;
+ if(!f.audit||!current)return;
+ int idx=current->at(index);
+ const auto pose=poseOf(state_point);
+ auto &v=feats_down_body->points[idx];
+ V local(v.x,v.y,v.z);
+ V world(x,y,z);
+ if(op>0){++terrain::add;double error=(world-(pose.lidar()+pose.r*pose.b*local)).norm();me=std::max(me,error);if(error<.0001)matchCount++;}
+ else if(op<0)removeCount++;
+ float rec[]={(float)lidar_end_time,(float)idx,(float)op,x,y,z,v.x,v.y,v.z};
+ fwrite(rec,sizeof(float),9,f.points);
+}
 void map_incremental()
 {
     PointVector PointToAdd;
@@ -407,6 +483,9 @@ void map_incremental()
     {
         /* transform to world frame */
         pointBodyToWorld(&(feats_down_body->points[i]), &(feats_down_world->points[i]));
+        if(terrain::refreshing && (terrain::f.mode!="local"||terrain::f.used[i])){
+            vector<float> d(NUM_MATCH_POINTS);ikdtree.Nearest_Search(feats_down_world->points[i],NUM_MATCH_POINTS,Nearest_Points[i],d);
+        }
         /* decide if need add to map */
         if (!Nearest_Points[i].empty() && flg_EKF_inited)
         {
@@ -419,7 +498,7 @@ void map_incremental()
             mid_point.z = floor(feats_down_world->points[i].z/filter_size_map_min)*filter_size_map_min + 0.5 * filter_size_map_min;
             float dist  = calc_dist(feats_down_world->points[i],mid_point);
             if (fabs(points_near[0].x - mid_point.x) > 0.5 * filter_size_map_min && fabs(points_near[0].y - mid_point.y) > 0.5 * filter_size_map_min && fabs(points_near[0].z - mid_point.z) > 0.5 * filter_size_map_min){
-                PointNoNeedDownsample.push_back(feats_down_world->points[i]);
+                if(terrain::f.audit)terrain::freeIds.push_back(i); PointNoNeedDownsample.push_back(feats_down_world->points[i]);
                 continue;
             }
             for (int readd_i = 0; readd_i < NUM_MATCH_POINTS; readd_i ++)
@@ -431,17 +510,22 @@ void map_incremental()
                     break;
                 }
             }
-            if (need_add) PointToAdd.push_back(feats_down_world->points[i]);
+            if (need_add) { if(terrain::f.audit)terrain::ids.push_back(i); PointToAdd.push_back(feats_down_world->points[i]); }
         }
         else
         {
-            PointToAdd.push_back(feats_down_world->points[i]);
+            if(terrain::f.audit)terrain::ids.push_back(i); PointToAdd.push_back(feats_down_world->points[i]);
         }
     }
 
     double st_time = omp_get_wtime();
-    add_point_size = ikdtree.Add_Points(PointToAdd, true);
-    ikdtree.Add_Points(PointNoNeedDownsample, false); 
+    terrain::current=&terrain::ids;add_point_size = ikdtree.Add_Points(PointToAdd, true);terrain::current=&terrain::freeIds;
+    ikdtree.Add_Points(PointNoNeedDownsample, false);
+    terrain::current=nullptr;
+    if(terrain::f.audit){
+      using namespace terrain;
+      fprintf(f.checks,"%.9f,%.12g,%.12g,%.12g,%.10g,%d,%d,%d,%.13g,%.13g\n",lidar_end_time,re,ce,(pos_lid-poseOf(saved).lidar()).norm(),me,terrain::add,removeCount,matchCount,f.pre,kf.get_P().trace());
+    } 
     add_point_size = PointToAdd.size() + PointNoNeedDownsample.size();
     kdtree_incremental_time = omp_get_wtime() - st_time;
 }
@@ -690,6 +774,7 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
             point_selected_surf[i] = points_near.size() < NUM_MATCH_POINTS ? false : pointSearchSqDis[NUM_MATCH_POINTS - 1] > 5 ? false : true;
         }
 
+        if(terrain::f.enabled && i<(int)terrain::f.used.size() && terrain::f.used[i])point_selected_surf[i]=false;
         if (!point_selected_surf[i]) continue;
 
         VF(4) pabcd;
@@ -771,6 +856,7 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
         /*** Measuremnt: distance to the closest surface/corner ***/
         ekfom_data.h(i) = -norm_p.intensity;
     }
+    if(terrain::f.joint) terrain::f.combine(terrain::poseOf(s),ekfom_data.h_x,ekfom_data.h,LASER_POINT_COV);
     if (replay_trace) replay_trace->linearize(ekfom_data.h_x, ekfom_data.h);
     if (scan_geometry) scan_geometry->linearization(ekfom_data.h_x, ekfom_data.h, s.rot.toRotationMatrix());
     solve_time += omp_get_wtime() - solve_start_;
@@ -1403,7 +1489,7 @@ private:
                     return;
                 }
             }
-            p_imu->Process(Measures, kf, feats_undistort);
+            terrain::before();p_imu->Process(Measures, kf, feats_undistort);
             state_point = kf.get_x();
             pos_lid = state_point.pos + state_point.rot * state_point.offset_T_L_I;
 
@@ -1590,6 +1676,7 @@ private:
             if (record_stages) leg_diagonal = kf.get_P().diagonal();
             if (stage_detail_.enabled() || geometry_active) leg_cov = kf.get_P();
             const bool lidar_update = map_mode_ != "imu_leg" || !at_map_event;
+            if(terrain::f.enabled&&startup_.running()&&lidar_update)terrain::begin(leg_fusion_?leg_fusion_->windowStatus(Measures.lidar_beg_time,lidar_end_time).valid_ratio:0.);
             if (lidar_update) kf.update_iterated_dyn_share_modified(
                 LASER_POINT_COV, solve_H_time, lidar_transport_ && static_cast<bool>(leg_fusion_));
             state_point = kf.get_x();
@@ -1611,6 +1698,7 @@ private:
                 }
                 if (!startup_.running()) return;
             }
+            if(terrain::f.t==lidar_end_time||terrain::f.audit)terrain::commit();
             // Post-LiDAR velocity for the scan that just took a leg update
             // (fusion_post.csv).  Read-only diagnostic: it never writes the filter.
             if (leg_fusion_ && scan_frequency_ == 0) {

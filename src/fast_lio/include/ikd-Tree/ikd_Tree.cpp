@@ -1,3 +1,4 @@
+extern void terrainPoint(int,float,float,float,int);
 #include "ikd_Tree.h"
 
 /*
@@ -525,7 +526,7 @@ int KD_TREE<PointType>::Add_Points(PointVector &PointToAdd, bool downsample_on)
                 {
                     if (Downsample_Storage.size() > 0)
                         Delete_by_range(&Root_Node, Box_of_Point, true, true);
-                    Add_by_point(&Root_Node, downsample_result, true, Root_Node->division_axis);
+                    Add_by_point(&Root_Node, downsample_result, true, Root_Node->division_axis);for(const auto &v:Downsample_Storage)terrainPoint(i,v.x,v.y,v.z,-1);terrainPoint(i,downsample_result.x,downsample_result.y,downsample_result.z,same_point(PointToAdd[i],downsample_result)?1:0);
                     tmp_counter++;
                 }
             }
@@ -541,7 +542,7 @@ int KD_TREE<PointType>::Add_Points(PointVector &PointToAdd, bool downsample_on)
                     pthread_mutex_lock(&working_flag_mutex);
                     if (Downsample_Storage.size() > 0)
                         Delete_by_range(&Root_Node, Box_of_Point, false, true);
-                    Add_by_point(&Root_Node, downsample_result, false, Root_Node->division_axis);
+                    Add_by_point(&Root_Node, downsample_result, false, Root_Node->division_axis);for(const auto &v:Downsample_Storage)terrainPoint(i,v.x,v.y,v.z,-1);terrainPoint(i,downsample_result.x,downsample_result.y,downsample_result.z,same_point(PointToAdd[i],downsample_result)?1:0);
                     tmp_counter++;
                     if (rebuild_flag)
                     {
@@ -559,7 +560,7 @@ int KD_TREE<PointType>::Add_Points(PointVector &PointToAdd, bool downsample_on)
         {
             if (Rebuild_Ptr == nullptr || *Rebuild_Ptr != Root_Node)
             {
-                Add_by_point(&Root_Node, PointToAdd[i], true, Root_Node->division_axis);
+                Add_by_point(&Root_Node, PointToAdd[i], true, Root_Node->division_axis);terrainPoint(i,PointToAdd[i].x,PointToAdd[i].y,PointToAdd[i].z,1);
             }
             else
             {
@@ -567,7 +568,7 @@ int KD_TREE<PointType>::Add_Points(PointVector &PointToAdd, bool downsample_on)
                 operation.point = PointToAdd[i];
                 operation.op = ADD_POINT;
                 pthread_mutex_lock(&working_flag_mutex);
-                Add_by_point(&Root_Node, PointToAdd[i], false, Root_Node->division_axis);
+                Add_by_point(&Root_Node, PointToAdd[i], false, Root_Node->division_axis);terrainPoint(i,PointToAdd[i].x,PointToAdd[i].y,PointToAdd[i].z,1);
                 if (rebuild_flag)
                 {
                     pthread_mutex_lock(&rebuild_logger_mutex_lock);

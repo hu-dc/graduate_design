@@ -35,7 +35,7 @@ rosidl_generate_interfaces(${PROJECT_NAME} "msg/Pose6D.msg" "msg/GeometryDiagnos
 ament_export_dependencies(rosidl_default_runtime)
 
 add_executable(fastlio_mapping src/laserMapping.cpp include/ikd-Tree/ikd_Tree.cpp
-  src/preprocess.cpp src/leg_shadow.cpp src/geometry_monitor.cpp src/joint_fusion.cpp)
+  src/terrain.cpp src/preprocess.cpp src/leg_shadow.cpp src/geometry_monitor.cpp src/joint_fusion.cpp)
 target_include_directories(fastlio_mapping PRIVATE include ${PCL_INCLUDE_DIRS})
 target_compile_definitions(fastlio_mapping PRIVATE ROOT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/")
 target_link_libraries(fastlio_mapping
