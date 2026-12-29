@@ -6,6 +6,37 @@ namespace terrain{
 using namespace Eigen;
 Filter f;
 namespace {
+struct Spatial {
+ V start=V::Zero(),last=V::Zero(),slope=V::Zero(),memory=V::Zero();
+ R info=R::Identity();
+ int frame=0; double residual=0, mix=0, obs=0, applied=0;
+ FILE *in=nullptr,*out=nullptr; double row[6]{}; bool held=false;
+ void reset(const V& x){start=last=x;memory.setZero();slope.setZero();info.setIdentity();frame=0;}
+ void step(const V& x,const V& up,const V& av,bool valid,bool dual,double t){
+  frame++; applied=0;residual=0;
+  V d=x-last;last=x;d-=up*up.dot(d);
+  if(dual){
+   if(!in)in=fopen(getenv("H_PAIR"),"rb");
+   if(!in)return;
+   while(!held||row[0]<t-1e-7){
+    if(fread(row,sizeof(double),6,in)!=6)return;
+    held=true;
+   }
+   if(row[0]>t+1e-7)return;
+   held=false;
+   if(!valid)return;
+   V a(row[1],row[2],0);double w=1./(1.+pow((row[3]-a.dot(slope))/.03,2));
+   info+=w*a*a.transpose();memory+=w*a*row[3];slope=info.ldlt().solve(memory);
+   residual=std::clamp(a.dot(slope)+row[4]-up.dot(x-start),-.025,.025);
+  }else if(valid){
+   V g=av-up*av.dot(up);
+   slope+=.08*(g-slope)/(1.+(g-slope).squaredNorm()/.0004);
+   residual=std::clamp(slope.dot(d),-.003,.003);
+  }
+ }
+} spatial;
+}
+namespace {
 struct Monitor {
  FILE *stream=nullptr,*log=nullptr;double stamp=-1;V l=V::Zero();V recent=V::Zero();double seen=-1;
  bool read(double now){
@@ -101,6 +132,7 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
  V g=sum-win.front().sum-s.v+win.front().v;g.normalize();
  if(t-win.front().t<sec*.82||(g-u).norm()>.05||!g.allFinite())g=u;
  sm.push_back(g);if(sm.size()>10)sm.pop_front();av.setZero();for(auto&v:sm)av+=v;av.normalize();
+ if(first||win.size()==1||backward)spatial.reset(s.lidar());
  if(backward||!normalOK(u)||!s.r.allFinite()||!s.lidar().allFinite()){rollback();return;}
  if(assisted){
   if(!mon.read(t)||!u.allFinite())return;
@@ -108,6 +140,8 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   ci=(dif<.055&&elapsed>.08&&elapsed<.13);
   if(mode.find("gate")!=std::string::npos)ci=ci&&validity>.70;
   gravityL=mon.recent;av=obs;
+  spatial.step(s.lidar(),u,av,ci&&groundOK&&!during("noise",time,.3),option("dual"),time);
+  if(!option("dense")&&spatial.frame%3!=1){if(!groundOK)patches.clear();return;}
   if(!ci||!groundOK||mode.find("plane")==std::string::npos||during("noise",time,.3)){
     if(!groundOK)patches.clear();
     return;
@@ -208,11 +242,14 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
   if(mon.log)fprintf(mon.log,"%.9f,%.9g,%d,%.9g,%.10g,%.10g,%.10g,%.10g,%.10g,%.10g,%.5g\n",t,(av-u).norm(),int(ci),t-mon.seen,av.x(),av.y(),av.z(),u.x(),u.y(),u.z(),span);
   if(!ci||!mapready(s)||!P.allFinite()||P.trace()>.10||mode=="cimon")return false;
   // Generalized covariance intersection for a partial observation with unknown prior correlation.
-  n=active?3:2;M H=M::Zero(n,23);X b=X::Zero(n);M N=M::Identity(n,n);
+  bool useSpace=!option("omit")&&fabs(spatial.residual)>1e-9;
+  int n0=active?3:2;
+  n=n0+int(useSpace);M H=M::Zero(n,23);X b=X::Zero(n);M N=M::Identity(n,n);
   Eigen::Matrix<double,2,3> U;U.row(0)=u.unitOrthogonal();U.row(1)=u.cross(U.row(0).transpose());
   H.block<2,3>(0,3)=-U*s.r*skew(gravityL);b.head(2)=U*(u-s.r*gravityL);
   // Limit cumulative inflation on unobserved directions. Stop before ill-conditioning.
-  const double mix=mode.find("high")!=std::string::npos?.55:mode.find("split")!=std::string::npos?.15:.0007;
+  const double mix=option("fixed")?.55:std::clamp(.55-.18*std::min(1.,(av-u).norm()/.025)-.08*(1.-weak)-.06*(1.-validity),.22,.55);
+  spatial.mix=mix;
   if(P.trace()>.05||!postok(P)||P.diagonal().minCoeff()<=0)return false;
   const double stddev=mode.find("strong")!=std::string::npos?.0016:.002;
   N(0,0)=N(1,1)=stddev*stddev;
@@ -221,6 +258,11 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
    H.block<1,3>(2,0)=axis.transpose();H.block<1,3>(2,3)=-axis.transpose()*s.r*skew(s.l);
    b[2]=dist-anchor.d-axis.dot(s.lidar()-anchor.p);
    N(2,2)=9.e-6+anchor.var+sd*sd/cnt+span*span*4.e-6;
+  }
+  if(active)N(2,2)*=1.+pow(sd/.005,2)+pow(gap/.20,2);
+  if(useSpace){
+   H.block<1,3>(n0,0)=u.transpose();b[n0]=spatial.residual;
+   N(n0,n0)=option("dual")?.000225:.000025;
   }
   if(!safeNoise(N))return false;
   if(mode.find("notilt")!=std::string::npos){
@@ -245,6 +287,7 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
   if(!safeNoise(S))return false;
   if(option("limit"))K.topRows(2)*=.10;
   if(option("weak"))K.topRows(2)*=weak;
+  if(useSpace)spatial.applied=u.dot(K.block<3,1>(0,n0))*b[n0];
   dx=K*b;M I=M::Identity(23,23)-K*H;
   Q=I*A*I.transpose()+K*N*K.transpose();shift=dx.head(3).norm();
   return dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
@@ -260,6 +303,8 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
  shift=dx.head(3).norm();return !shadow&&dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
 }
 void Filter::finish(const Pose&s,const M&P,int status){
+ if(!spatial.out){spatial.out=fopen((dir+"/spatial.csv").c_str(),"w");fprintf(spatial.out,"t,mix,residual,contribution,accepted,ground\n");}
+ if(spatial.out)fprintf(spatial.out,"%.9f,%.6g,%.9g,%.9g,%d,%d\n",t,spatial.mix,spatial.residual,spatial.applied,status,int(active));
  if(health)fprintf(health,"%.9f,%.6g,%d,%d,%d,%d,%d,%d,%.9g,%.8g,%.6g,%.6g\n",t,validity,int(active),int(ci),n,status,int(reject),streak,weakLambda,weakYaw,weak,span);
  if(valid&&!reject&&(!assisted||status)&&(!active||status||shadow)){
   patches.push_back({s.lidar(),s.r*s.b*local,dist,t,std::max(1e-6,(P.topLeftCorner(3,3)*normal).dot(normal))+sd*sd/cnt});
