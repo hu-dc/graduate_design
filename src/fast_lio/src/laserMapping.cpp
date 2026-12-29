@@ -1479,6 +1479,17 @@ private:
                     p_imu->Process(stationary,kf,feats_undistort);
                     research::Matrix23d initial_cov=kf.get_P();
                     initial_cov.block<3,3>(12,12).diagonal().setConstant(initial_velocity_sigma_*initial_velocity_sigma_);
+                    // E: initialize the attitude in the map gauge of the IMU at rest.
+                    const std::string experiment=std::getenv("E_MODE")?std::getenv("E_MODE"):"";
+                    if (experiment.find("pin")!=std::string::npos) {
+                        initial_cov.block<3,3>(3,3).diagonal().setConstant(1.e-6);
+                        initial_cov.block<3,3>(15,15).diagonal().setConstant(1.e-7);
+                    }
+                    // Numerical fixed-state limit, retain positive pivots for information inversions.
+                    if (experiment.find("fixg")!=std::string::npos)
+                        initial_cov.block<2,2>(21,21).diagonal().setConstant(1.e-14);
+                    if (experiment.find("fixa")!=std::string::npos)
+                        initial_cov.block<3,3>(18,18).diagonal().setConstant(1.e-14);
                     kf.change_P(initial_cov);
                     const auto &g=kf.get_x().grav;
                     startup_.initialized(lidar_end_time,V3D(g[0],g[1],g[2]));

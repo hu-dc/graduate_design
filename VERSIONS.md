@@ -8,3 +8,4 @@
 | [v0.21.1](https://github.com/hu-dc/graduate_design/tree/v0.21.1) | `week21/b` | 高度漂移和回环形变 | 高度诊断 |
 | [v0.21.2](https://github.com/hu-dc/graduate_design/tree/v0.21.2) | `week21/c` | 足端接触与地面相对高度 | 离线候选 |
 | [v0.21.3](https://github.com/hu-dc/graduate_design/tree/v0.21.3) | `week21/d` | 地形约束进入状态和地图 | 地图更新 |
+| [v0.21.4](https://github.com/hu-dc/graduate_design/tree/v0.21.4) | `week21/e` | 重力方向和反向回环 | 姿态与回环 |

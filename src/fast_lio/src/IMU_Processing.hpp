@@ -522,7 +522,9 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
     Q.block<3, 3>(0, 0).diagonal() = cov_gyr;
     Q.block<3, 3>(3, 3).diagonal() = cov_acc;
     Q.block<3, 3>(6, 6).diagonal() = cov_bias_gyr;
+    static const bool freeze_acc=std::getenv("E_MODE") && std::string(std::getenv("E_MODE")).find("fixa")!=std::string::npos;
     Q.block<3, 3>(9, 9).diagonal() = cov_bias_acc;
+    if (freeze_acc) Q.block<3,3>(9,9).setZero();
     kf_state.predict(dt, Q, in);
     remember(std::max(head_stamp,start),tail_stamp,in,imu_state);
 

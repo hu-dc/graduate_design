@@ -5,6 +5,29 @@
 namespace terrain{
 using namespace Eigen;
 Filter f;
+namespace {
+struct Monitor {
+ FILE *stream=nullptr,*log=nullptr;double stamp=-1;V l=V::Zero();V recent=V::Zero();double seen=-1;
+ bool read(double now){
+  if(!stream) {
+   const char *name=getenv("E_VQF");if(!name)return false;
+   stream=fopen(name,"rb"); if(!stream)return false;
+   log=fopen((f.dir+"/tilt.csv").c_str(),"w");
+   fprintf(log,"t,angle,trust,age,gx,gy,gz,ux,uy,uz,span\n");
+  }
+  while(stamp<=now) {
+   if(stamp>=0){recent=l;seen=stamp;}
+   double a[4]; if(fread(a,sizeof(double),4,stream)!=4){stamp=1e25;break;}
+   if(!std::isfinite(a[0])||a[0]<=stamp)return false;
+   stamp=a[0];l=V(a[1],a[2],a[3]);
+  }
+  return now>=seen&&now-seen<.012&&recent.allFinite()&&fabs(recent.norm()-1)<1e-6;
+ }
+} mon;
+bool assisted=false,ci=false;
+double span=0;
+}
+
 R skew(V v){R K;K<<0,-v.z(),v.y(),v.z(),0,-v.x(),-v.y(),v.x(),0;return K;}
 Filter::Filter(){
  mode=getenv("D_MODE")?getenv("D_MODE"):"off";dir=getenv("D_DIR")?getenv("D_DIR"):"";
@@ -17,6 +40,7 @@ Filter::Filter(){
 }
 void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cloud,const V&integral,double elapsed,double support){
  t=time;used.assign(cloud.size(),0);cnt=0;active=valid=false;n=0;nis=0;weight=0;shift=0;sd=0;gap=0;dist=0;validity=std::isfinite(support)?support:0;ix=0;normal.setZero();
+ assisted=mode.rfind("ci",0)==0;ci=false;span=0;
  if(first||t-lastT>.30||t<=lastT){patches.clear();sm.clear();win.clear();u=up.normalized();origin=u;sum.setZero();last=s.lidar();flat=false;first=false;travel=0;}
  lastT=t;sum+=integral;
  win.push_back({t,sum,s.v});double sec=mode=="short"?1.2:mode=="long"?3.6:2.4;
@@ -24,7 +48,14 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
  V g=sum-win.front().sum-s.v+win.front().v;g.normalize();
  if(t-win.front().t<sec*.82||(g-u).norm()>.05||!g.allFinite())g=u;
  sm.push_back(g);if(sm.size()>10)sm.pop_front();av.setZero();for(auto&v:sm)av+=v;av.normalize();
- gravityL=s.r.transpose()*av;V upL=s.b.transpose()*s.r.transpose()*av;
+ if(assisted){
+  if(!mon.read(t)||!u.allFinite())return;
+  V obs=s.r*mon.recent;double dif=(obs-u).norm();
+  ci=(dif<.055&&elapsed>.08&&elapsed<.13);
+  if(mode.find("gate")!=std::string::npos)ci=ci&&validity>.70;
+  gravityL=mon.recent;av=obs;
+  if(mode.find("plane")==std::string::npos)return;
+ }else gravityL=s.r.transpose()*av;V upL=s.b.transpose()*s.r.transpose()*av;
  std::vector<size_t> ids;
  for(size_t i=0;i<cloud.size();++i){
   auto z=cloud[i].dot(upL);
@@ -42,7 +73,7 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
  }
  cnt=ids.size();normal=s.r*s.b*local;gap=(normal-av).norm();if(sd>.009||dist<.18||dist>.66||gap>.82)return;
  valid=true;V p=s.lidar();double stride=(p-last).norm();last=p;
- if(win.size()==1&&gap<.015)origin=normal;
+ if(!assisted&&win.size()==1&&gap<.015)origin=normal;
  bool next=flat?gap<.014835:gap<.007854;
  if(next!=flat){travel+=std::min(.1,stride);if(travel>=.2){flat=next;travel=0;}}else travel=0;
  if(mode=="single")flat=gap<.012;
@@ -51,6 +82,14 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
  for(auto it=patches.rbegin();it!=patches.rend();++it){
   double age=t-it->t;if(age<.19)continue;
   bool far=mode=="revisit"&&age>=20;
+  if(assisted&&ci){
+   const double maxspan=mode.find("short")!=std::string::npos?.95:mode.find("five")!=std::string::npos?5.:mode.find("ten")!=std::string::npos?10.:20.;
+   V delta=p-it->p;double dr=delta.norm();if(dr>maxspan||age>std::min(105.,maxspan*5.+3.))break;
+   double dn=(normal-it->n).norm(),err=fabs(it->n.dot(delta)-(dist-it->d));
+   if(dn>.021||err>.012+.0015*dr)break;
+   if(dr>.06&&dn<.012&&sd<.006){best=&*it;span=dr;}
+   continue;
+  }
   if(!far&&age>2.6)continue;
   V delta=p-it->p;double dr=delta.norm(),dn=(normal-it->n).norm();
   double err=fabs(it->n.dot(delta)-(dist-it->d));
@@ -58,7 +97,7 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   double value=mode=="nearest"?dr:dn*4+err*2+fabs(dr-.25)*.05-(far?.2:0);
   if(value<cost){best=&*it;cost=value;}
  }
- if(!best)return;
+ if(!best||(assisted&&!ci))return;
  anchor=*best;axis=anchor.n;ref=anchor.n;
  if(mode=="legacy"&&!flat)return;
  if(mode=="strict"&&validity<.8)return;
@@ -103,6 +142,46 @@ void Filter::combine(const Pose&s,M&h,X&y,double variance){
  for(int i=0;i<n;i++){h.row(m+i)=H.row(i).head(12)*sqrt(variance)/sd[i];y[m+i]=b[i]*sqrt(variance)/sd[i];}
 }
 bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
+ if(assisted){
+  if(mon.log)fprintf(mon.log,"%.9f,%.9g,%d,%.9g,%.10g,%.10g,%.10g,%.10g,%.10g,%.10g,%.5g\n",t,(av-u).norm(),int(ci),t-mon.seen,av.x(),av.y(),av.z(),u.x(),u.y(),u.z(),span);
+  if(!ci||!P.allFinite()||P.trace()>.10||mode=="cimon")return false;
+  // Generalized covariance intersection for a partial observation with unknown prior correlation.
+  n=active?3:2;M H=M::Zero(n,23);X b=X::Zero(n);M N=M::Identity(n,n);
+  Eigen::Matrix<double,2,3> U;U.row(0)=u.unitOrthogonal();U.row(1)=u.cross(U.row(0).transpose());
+  H.block<2,3>(0,3)=-U*s.r*skew(gravityL);b.head(2)=U*(u-s.r*gravityL);
+  // Limit cumulative inflation on unobserved directions. Stop before ill-conditioning.
+  const double mix=mode.find("high")!=std::string::npos?.55:mode.find("split")!=std::string::npos?.15:.0007;
+  if(P.trace()>.05||minimum(P)<-1.e-10)return false;
+  const double stddev=mode.find("strong")!=std::string::npos?.0016:.002;
+  N(0,0)=N(1,1)=stddev*stddev;
+  if(active){
+   V y=s.b*local;
+   H.block<1,3>(2,0)=axis.transpose();H.block<1,3>(2,3)=-axis.transpose()*s.r*skew(s.l);
+   b[2]=dist-anchor.d-axis.dot(s.lidar()-anchor.p);
+   N(2,2)=9.e-6+anchor.var+sd*sd/cnt+span*span*4.e-6;
+  }
+  if(mode.find("notilt")!=std::string::npos){
+    if(!active)return false;
+    n=1; H=H.bottomRows(1).eval();b=b.tail(1).eval();N=N.bottomRightCorner(1,1).eval();
+  }
+  M prior=P;
+  if(mode.find("walk")!=std::string::npos&&mode.find("notilt")==std::string::npos){
+    const double q=mode.find("wide")!=std::string::npos?36.e-6:mode.find("mild")!=std::string::npos?1.e-6:9.e-6;
+    prior.block<3,3>(3,3)+=q*(R::Identity()-gravityL*gravityL.transpose());
+  }
+  M A=prior/(1.-mix);N/=mix;
+  if(mode.find("split")!=std::string::npos){
+   // CI in the observable marginal, retain the prior conditional distribution in the null space.
+   M G=H*prior*H.transpose();LDLT<M> test(G);
+   if(test.info()!=Success||!test.isPositive()||test.vectorD().minCoeff()<1.e-13)return false;
+   M C=prior*H.transpose(); A=prior+(mix/(1.-mix))*C*test.solve(C.transpose());
+  }M S=H*A*H.transpose()+N;
+  LDLT<M> decomp(S);if(decomp.info()!=Success||!decomp.isPositive()||!b.allFinite())return false;
+  nis=b.dot(decomp.solve(b));if(!std::isfinite(nis)||nis>(active?11.345:9.211))return false;
+  M K=decomp.solve(H*A).transpose();dx=K*b;M I=M::Identity(23,23)-K*H;
+  Q=I*A*I.transpose()+K*N*K.transpose();shift=dx.head(3).norm();
+  return dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
+ }
  if(!active||joint)return false;
  M H;X b,sigma;model(s,H,b,sigma);n=b.size();
  M N=sigma.array().square().matrix().asDiagonal();
@@ -116,7 +195,7 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
 void Filter::finish(const Pose&s,const M&P,int status){
  if(valid&&(!active||status||shadow)){
   patches.push_back({s.lidar(),s.r*s.b*local,dist,t,std::max(1e-6,(P.topLeftCorner(3,3)*normal).dot(normal))+sd*sd/cnt});
-  while(!patches.empty()&&t-patches.front().t>(mode=="revisit"?900:3.0))patches.pop_front();
+  while(!patches.empty()&&t-patches.front().t>(assisted?110.:mode=="revisit"?900:3.0))patches.pop_front();
  }
  if(!enabled)return;
  rel=(P-P.transpose()).norm()/P.norm();post=P.trace();V v=s.lidar();
