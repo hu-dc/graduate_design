@@ -1,0 +1,12 @@
+/**:
+  ros__parameters:
+    method: 4
+    engage_force: 23.0
+    release_force: 17.0
+    settle_time: 0.028
+    contact_gap: 0.025
+    huber_delta: 0.04
+    force_saturation: 80.0
+    confidence_time: 0.05
+    force_rate_limit: 4000.0
+    integration_gap: 0.025

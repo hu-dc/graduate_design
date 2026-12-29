@@ -1,0 +1,43 @@
+# Week 8 Day 1: V0.2 observation node (K4 gate + Week 6 bias + R3 covariance).
+# The Week 7 parameters are frozen here: do not retune while migrating, or the
+# regression against the offline study cannot be attributed.
+/**:
+  ros__parameters:
+    input: gazebo          # lowstate on the robot
+    base_frame: base
+    imu_frame: imu
+    odom_frame_prefix: leg_odom
+    method: 4              # 0..3 = K0..K3 (V0.1), 4 = K4 + bias + R3
+
+    # contact state machine
+    engage_force: 23.0
+    release_force: 17.0
+    settle_time: 0.028
+    contact_gap: 0.025
+    liftoff_hold: 0.020
+    huber_delta: 0.04
+    force_saturation: 80.0
+    confidence_time: 0.05
+    force_rate_limit: 4000.0
+
+    # K4 single-support gate (Week 7 final values)
+    k4_age_min: 0.12
+    k4_speed_jump: 0.25
+    k4_stale_window: 0.25
+
+    # Week 6 K3-B1 bias compensation (nominal simulation prior)
+    bias_scale: [0.9180074388448257, 0.9369026323528555, 0.9977874194263519]
+    bias_offset: [0.0009268840717888955, -3.604674123067564e-05, -0.00028482988802936907]
+
+    # R3 adaptive covariance (Week 7 Day 6 fit)
+    r3_s_prop: 0.0045
+    r3_k_base: 1.0e-7
+    r3_k_disagreement: 6.376715746292897e-04
+    r3_k_impact: 1.0e-9
+    r3_k_single: 4.057094450506707e-05
+    r3_var_min: 1.0e-8
+    r3_var_max: 0.25
+
+    integration_gap: 0.025
+    imu_max_age: 0.0061
+    imu_history: 0.03

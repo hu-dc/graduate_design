@@ -1,0 +1,1 @@
+{"odom_translation_floor_m":0.012,"odom_translation_per_m":0.035,"odom_rotation_floor_deg":0.32,"odom_rotation_deg_per_s":0.1,"loop_sigma_m":0.045,"loop_sigma_deg":1.5,"huber":2.5,"thinning_s":5.0,"history_thinning_s":7.0,"geometry_shape_limit":6.0,"weak_rotation_scale_m":3.0,"guard_jump_m":2.5,"guard_jump_deg":25.0,"main_weight":"fixed"}

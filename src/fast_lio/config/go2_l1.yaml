@@ -1,0 +1,66 @@
+/**:
+  ros__parameters:
+    max_iteration: 4
+    feature_extract_enable: false
+    point_filter_num: 1
+    filter_size_surf: 0.15
+    filter_size_map: 0.20
+    cube_side_length: 100.0
+    runtime_pos_log_enable: false
+
+    common:
+      lid_topic: /utlidar/cloud
+      imu_topic: /go2_fastlio2/imu
+      time_sync_en: false
+      time_offset_lidar_to_imu: 0.0
+
+    preprocess:
+      lidar_type: 5       # UNITREE PointCloud2 with FLOAT32 time
+      timestamp_unit: 0  # Seconds after the scan header timestamp
+      scan_line: 12
+      scan_rate: 15
+      blind: 0.35
+
+    mapping:
+      det_range: 30.0
+      fov_degree: 180.0
+      acc_cov: 0.1
+      gyr_cov: 0.01
+      b_acc_cov: 0.0001
+      b_gyr_cov: 0.0001
+      extrinsic_est_en: false
+      # Standalone defaults. Go2 bringup derives these from params/sensors.yaml.
+      # T_imu_lidar = inverse(T_base_imu) * T_base_radar.
+      # go2_description.urdf: imu_joint and radar_joint. The Go2 driver
+      # maps radar -> utlidar_lidar with the identity transform.
+      extrinsic_T: [0.31502, 0.0, -0.089145]
+      extrinsic_R: [-0.965512233, 0.0,  0.260357693,
+                     0.0,         1.0,  0.0,
+                    -0.260357693, 0.0, -0.965512233]
+
+    frames:
+      odom: odom_fast_lio2
+      imu: go2_fastlio2/imu
+      base_to_imu_translation: [-0.02557, 0.0, 0.04232]
+
+    publish:
+      path_en: true
+      effect_map_en: false
+      map_en: true
+      scan_publish_en: true
+      dense_publish_en: true
+      scan_bodyframe_pub_en: true
+
+    pcd_save:
+      pcd_save_en: true
+
+    # Week 8 shadow mode: evaluate the kinematic leg velocity without touching
+    # the filter. Writes one CSV row per scan; see week08/reports.
+    leg_fusion:
+      enabled: false
+      shadow_mode: true
+      velocity_topic: "/go2_leg_odometry/observation"
+      csv_path: "/tmp/leg_shadow.csv"
+      max_time_difference_ms: 5.0
+      use_k4_gate: true
+      reject_stale: true

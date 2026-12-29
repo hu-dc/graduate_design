@@ -1,0 +1,9 @@
+/**:
+  ros__parameters:
+    padding_m: 0.02             # Outside each URDF collision shape
+    base_padding_m: 0.05        # Replaces padding_m for the narrow torso box
+    envelope_enabled: false     # Per-collision clip: removes only the body, keeps the ground and nearby structure
+    envelope_padding_xyz_m: [0.04, 0.04, 0.02]  # Extra margin in base axes, per side
+    joint_sample_period_s: 0.005
+    max_joint_gap_s: 0.08
+    max_scan_duration_s: 0.133333333

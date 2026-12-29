@@ -1,0 +1,56 @@
+# T_A_B maps coordinates from B to A: p_A = R_A_B * p_B + t_A_B.
+# lidar = utlidar_lidar, l1_imu = utlidar_imu, body_imu = URDF imu.
+# d435i_color_optical = camera_color_optical_frame (x right, y down, z forward).
+# d435i_link = the RealSense camera_link frame.
+transforms:
+  T_base_lidar:
+    source: "go2_description.urdf radar_joint; radar and utlidar_lidar have identical axes"
+    xyz_m: [0.28945, 0.0, -0.046825]
+    rotation_row_major: [-0.96551223293, 0.0, 0.26035769252, 0.0, 1.0, 0.0, -0.26035769252, 0.0, -0.96551223293]
+  T_base_body_imu:
+    source: "go2_description.urdf imu_joint"
+    xyz_m: [-0.02557, 0.0, 0.04232]
+    rotation_row_major: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+  T_l1_imu_lidar:
+    source: "point_lio_unilidar/config/go2_l1.yaml, prior LiDAR_IMU_Init and gravity refinement"
+    xyz_m: [-0.050233, 0.032472, 0.161842]
+    rotation_row_major: [-0.004591335, -0.990179702, -0.139722165, 0.998568523, 0.002907315, -0.053411715, 0.053293886, -0.139767806, 0.988748831]
+  T_d435i_color_optical_lidar:
+    source: "camera calibration Rcl/Pcl"
+    xyz_m: [0.01391, 0.071915, -0.05004]
+    rotation_row_major: [-0.007665, -0.999155, 0.040369, 0.244794, 0.037266, 0.968859, -0.969545, 0.017309, 0.244302]
+  T_d435i_link_color_optical:
+    source: "RealSense TF camera_link <- camera_color_optical_frame"
+    xyz_m: [-0.00012696249178, 0.014849779196, 4.2061252316e-05]
+    rotation_row_major: [0.0032759833338, 0.0050350036061, 0.99998195817, -0.99988061313, 0.015116959476, 0.0031995360044, -0.015100577063, -0.99987305508, 0.0050839254001]
+
+# Numeric exports. Recompute these if their source transforms change.
+derived_transforms:
+  T_base_l1_imu:
+    source: "T_base_lidar * inverse(T_l1_imu_lidar)"
+    xyz_m: [0.28626897527, -0.027213874766, 0.12352733391]
+    rotation_row_major: [-0.0319455742, -0.97803604573, 0.20597304271, -0.99018042639, 0.0029066613365, -0.13976745035, 0.13609921922, -0.20841469639, -0.96852497996]
+  T_body_imu_lidar:
+    source: "inverse(T_base_body_imu) * T_base_lidar"
+    xyz_m: [0.31502, 0.0, -0.089145]
+    rotation_row_major: [-0.96551223293, 0.0, 0.26035769252, 0.0, 1.0, 0.0, -0.26035769252, 0.0, -0.96551223293]
+  T_lidar_d435i_color_optical:
+    source: "inverse(T_d435i_color_optical_lidar)"
+    xyz_m: [-0.066013757934, 0.012084315526, -0.058012117597]
+    rotation_row_major: [-0.0076658208832, 0.24479427301, -0.96954455153, -0.99915590448, 0.037266981365, 0.017308390476, 0.040368196914, 0.9688582543, 0.24430146643]
+  T_base_d435i_color_optical:
+    source: "T_base_lidar * T_lidar_d435i_color_optical"
+    xyz_m: [0.33808318975, 0.012084315526, 0.026373598888]
+    rotation_row_major: [0.017911614438, 0.015897834329, 0.99971289096, -0.99915590448, 0.037266981365, 0.017308390476, -0.036980132505, -0.99917856857, 0.016552327867]
+  T_l1_imu_d435i_color_optical:
+    source: "T_l1_imu_lidar * T_lidar_d435i_color_optical"
+    xyz_m: [-0.053789974002, -0.030313601154, 0.099275458584]
+    rotation_row_major: [0.98373876023, -0.17339591388, -0.046821242893, -0.012715843014, 0.19280382154, -0.98115491016, 0.17915529475, 0.9657947802, 0.18746283679]
+  T_lidar_d435i_link:
+    source: "T_lidar_d435i_color_optical * inverse(T_d435i_link_color_optical)"
+    xyz_m: [-0.066248909749, -0.0027576111452, -0.057569458085]
+    rotation_row_major: [-0.96831963223, 0.0082633580894, -0.24957653147, 0.014222499496, 0.99965536065, -0.022086425211, 0.24930750913, -0.024935535175, -0.96810283531]
+  T_base_d435i_link:
+    source: "T_base_lidar * T_lidar_d435i_link"
+    xyz_m: [0.33842548151, -0.0027576111452, 0.026007429299]
+    rotation_row_major: [0.99983357812, -0.01447053172, -0.011083826135, 0.014222499496, 0.99965536065, -0.022086425211, 0.011400015239, 0.021924135401, 0.99969430007]

@@ -1,0 +1,16 @@
+std_msgs/Header header
+uint64 scan_id
+string stage
+bool valid
+uint32 match_count
+uint32 candidate_count
+uint8 weak_rank
+float64[3] translation_eigenvalues
+float64[3] rotation_eigenvalues
+float64[9] translation_eigenvectors
+float64[9] weak_projector
+float64[9] degeneracy_matrix
+float64 translation_ratio
+float64 rotation_ratio
+float64 residual_p95
+float64 compute_time_ms
