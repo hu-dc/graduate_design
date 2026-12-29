@@ -1,0 +1,54 @@
+{
+  "args": {
+    "common.lid_topic": "/go2_fastlio2/cloud_self_filtered",
+    "common.imu_topic": "/utlidar/imu",
+    "mapping.extrinsic_T": [
+      -0.050233,
+      0.032472,
+      0.161842
+    ],
+    "mapping.extrinsic_R": [
+      -0.004591335,
+      -0.990179702,
+      -0.139722165,
+      0.998568523,
+      0.002907315,
+      -0.053411715,
+      0.053293886,
+      -0.139767806,
+      0.988748831
+    ],
+    "frames.imu": "l1_imu",
+    "publish.map_en": false,
+    "publish.path_en": false,
+    "publish.scan_publish_en": false,
+    "pcd_save.pcd_save_en": false,
+    "leg_fusion.mode": "active",
+    "research.stability_trace": true,
+    "research.map_sample_stride": 9,
+    "research.sync_map_rebuild": true,
+    "research.stage_detail": true,
+    "leg_fusion.lidar_transport": true,
+    "leg_fusion.observation_wait_ms": 10.0,
+    "leg_fusion.covariance_mode": "fixed",
+    "leg_fusion.fixed_sigma": 0.01425,
+    "research.scan_motion_trace": true,
+    "scan_motion.frequency_hz": 0,
+    "scan_motion.deskew": "imu",
+    "scan_motion.variance_multiplier": 1.0,
+    "frontend_start.enabled": true,
+    "leg_fusion.adaptive_covariance.scale": 5.379103474395403,
+    "leg_fusion.adaptive_covariance.sigma_min": 0.01,
+    "leg_fusion.adaptive_covariance.sigma_max": 0.15,
+    "geometry_monitor.enabled": true,
+    "geometry_monitor.pre_match": false,
+    "geometry_monitor.publish_diagnostics": false,
+    "keyframe.export": true
+  },
+  "mode": "ciFsplitwalkhighplanefasteveryspectguardheightonlycausal",
+  "controls": {
+    "F_VARIANT": "splitwalkhighplanefasteveryspectguardheightonlycausal",
+    "F_RECOVERY": "1",
+    "F_RATIO": "0.5"
+  }
+}

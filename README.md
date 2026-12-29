@@ -1,12 +1,48 @@
-# 四足机器人激光惯性 SLAM · 纵向位移与多尺度高度
+# 四足机器人激光惯性 SLAM · 纵向位移与多尺度高度在线融合
 
-**第 21 周 K 项 · 离线对照**　`week21/k` · `v0.21.10`
+**第 21 周 L 项 · 在线候选**　`week21/l` · `v0.21.11`
 
-继承 J 前端，estimate.py 利用完整轨迹进行离线修正。高度误差中位数 15.88 mm，不能作为在线指标。
+新增约束在激光匹配后、点云插入前更新状态及协方差。回环在后端独立优化。保留冻结方案与放宽门控的探索性复测。
 
-[本阶段方法](research/k) · [实验统计](results/k) · [仿真场景](worlds/week03)
+[本阶段方法](research/l) · [实验统计](results/l) · [仿真场景](worlds/week03)
 
-前端沿用 J 版。本阶段变更集中在诊断、离线计算或评价。
+## 如何阅读结果
+
+[实验报告与中英文图表](results/l/report.md) · [逐日方案](results/l/plan.md) · [分场景误差](results/l/scores.csv) · [消融与触发量](results/l/causal.csv) · [新增场景](results/l/newbags.csv)
+
+14 个布局各两包，按首姿对齐。先取布局内中位数，再跨布局取中位数。单位为毫米。另有两包缓坡专项与两包新增场景，未混入下表。
+
+| 方法 | 高度 RMSE | 水平 RMSE | 三维 RMSE | 小高差达标 |
+|---|---:|---:|---:|---:|
+| 本地激光惯导基线 | 172.82 | 256.57 | 557.18 | 0/24 |
+| 激光惯导与腿速 | 190.72 | 172.44 | 309.98 | 0/24 |
+| 多尺度离线修正 | 15.88 | 143.95 | 147.07 | 15/24 |
+| 在线纵向与高度融合 | 27.11 | 159.67 | 164.03 | 5/24 |
+| 在线融合与随动回环 | 23.51 | 143.28 | 147.50 | 3/24 |
+
+![各方案综合误差](results/l/figures/zh/accuracy.png)
+
+随动回环降低了整体误差，同时减少了达标的小高差区段。放宽速差门控改善了折角通廊，却使其他布局退化，详见[追加配对记录](results/l/extra/paired_with_primary.csv)。新布局各采集一次，追加方案已经看过场景结果。H 仍为研究正式基线。
+
+## 本版工具
+
+已在独立 ROS 2 Humble 工作区编译三个包。使用 Python 3 标准库即可从 28 份逐包统计复核汇总表，无需 ROS 或原始包。
+
+```bash
+python3 tools/check_results.py
+```
+
+[仿真前端回放入口](tools/replay.py) 需要先构建本版并加载 install/local_setup.bash。使用 NumPy、SciPy、vqf 2.1.2 和与本版兼容的预处理输入。以下是接口示例，仓库未提供原始传感器数据。输出目录必须尚不存在。
+
+```bash
+python3 tools/replay.py --help
+python3 tools/replay.py INPUT_DIR observations_l1.bin OUTPUT_DIR
+```
+
+- INPUT_DIR 下 imu.bin 每条为纳秒时间戳 int64 和六个 double（角速度三轴、加速度三轴）。cloud.bin 每帧以起止纳秒 int64 和点数 uint32 开头，随后每点 24 字节，含五个 float（坐标、强度、时间）、uint16 线号和两字节填充。
+- 每条腿速观测以 uint32 标记后续 CDR 消息字节数，消息类型为 go2_leg_odometry/msg/LegVelocity。[输入解析](src/fast_lio/src/week8_replay.hpp) 和 [仿真参数](tools/frontend.json) 给出具体约定。
+- 入口只运行前端。默认采用冻结门控，`--open-rate` 为追加对照。回放中先顺序生成惯性姿态，再按时戳逐帧读取，腿速允许 5 毫秒同步余量。在线指逐帧状态更新，尚未验证实机实时性能。
+- [Gazebo 世界](worlds/week03) 与 [新增路线](research/l/configs/routes.json) 用于描述场景。仓库不包含运动策略权重、完整仿真驱动与采集服务。
 
 ## 目录与构建
 

@@ -5,6 +5,18 @@
 namespace terrain{
 using namespace Eigen;
 Filter f;
+struct HistoryL {
+ struct Frame {V move,leg;double dt;bool ok;};
+ std::deque<Frame> window;
+ std::deque<double> scales;
+ V last=V::Zero(),velocity=V::Zero(),slow=V::Zero(),ground=V::Zero(),gn=V::Zero();
+ double stamp=-1,prev=-1,groundT=-1,dist=0,scale=.99,ds=0,dz=0,rate=0,fast=0,trend=0;
+ int cnt=0;
+ FILE *log=nullptr;
+ void clear(){window.clear();scales.clear();slow.setZero();prev=groundT=-1;scale=.99;cnt=0;}
+} hl;
+void observe_leg(double t,double x,double y,double z){hl.stamp=t;hl.velocity=V(x,y,z);}
+
 namespace {
 struct Spatial {
  V start=V::Zero(),last=V::Zero(),slope=V::Zero(),memory=V::Zero();
@@ -130,6 +142,8 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
  if(during("missing",time,1.))support=NAN;
  if(option("close"))support=0;
  bool groundOK=contact(support,during("late",time,2.)?.1:0.,during("slide",time,1.));
+ hl.ds=hl.dz=hl.rate=hl.fast=hl.trend=0;
+ if(first||backward||t-lastT>.30||time-lastT>.30)hl.clear();
  jh.dz=jh.used=jh.vel=jh.age=0;jh.eligible=false;
  t=time;used.assign(cloud.size(),0);cnt=0;active=valid=false;n=0;nis=0;weight=0;shift=0;sd=0;gap=0;dist=0;validity=std::isfinite(support)?support:0;ix=0;normal.setZero();
  assisted=mode.rfind("ci",0)==0;ci=false;span=0;
@@ -148,6 +162,8 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   ci=(dif<.055&&elapsed>.08&&elapsed<.13);
   if(mode.find("gate")!=std::string::npos)ci=ci&&validity>.70;
   jh.eligible=ci&&groundOK&&!during("noise",time,.3);
+  if(jh.eligible&&av.allFinite()&&t-win.front().t>=1.98&&(av-u).norm()<.04)
+    hl.slow+=.045*((av-u)-hl.slow);
   V refJ=obs;
   if(jh.eligible&&!option("novel")&&t-win.front().t>=1.98&&av.allFinite()&&(av-obs).norm()<.04){
     refJ=(.65*obs+.35*av).normalized();
@@ -340,6 +356,50 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
       Q=(J*Q*J.transpose()).eval();Q.topLeftCorner(3,3)+=k*k*r*u*u.transpose();
     }
   }
+  if(option("causal")&&hl.prev>0){
+   const double dt=t-hl.prev;
+   V move=s.p+dx.head(3)-hl.last;
+   const bool usable=jh.eligible&&std::abs(hl.stamp-t)<1e-5&&hl.velocity.allFinite()&&hl.velocity.norm()<1.2&&dt>.07&&dt<.14;
+   V leg=s.r*hl.velocity*dt;
+   hl.window.push_back({move,leg,dt,usable});
+   while(hl.window.size()>50)hl.window.pop_front();
+   auto project=[&](V a){a-=u*u.dot(a);return a;};
+   auto scalar=[&](const V& axis,double innovation,double cap,double gain){
+     double var=axis.dot(Q.topLeftCorner(3,3)*axis);
+     double noise=std::max(1e-9,var*(1.-gain)/gain);
+     double k=std::min(var/(var+noise),cap/(fabs(innovation)+1e-12));
+     M J=M::Identity(23,23);J.topLeftCorner(3,3)-=k*axis*axis.transpose();
+     Q=(J*Q*J.transpose()).eval();Q.topLeftCorner(3,3)+=noise*k*k*axis*axis.transpose();
+     dx.head(3)+=axis*(k*innovation);
+     return k*innovation;
+   };
+   if(usable&&hl.window.size()==50){
+     V a=V::Zero(),b=V::Zero();double elapsed=0,path=0;int count=0;
+     for(auto &w:hl.window)if(w.ok){a+=w.move;b+=w.leg;elapsed+=w.dt;path+=project(w.move).norm();count++;}
+     a=project(a);b=project(b);
+     if(count>=42&&a.norm()>.60&&b.norm()>.60&&a.norm()>.95*path&&a.dot(b)>.98*a.norm()*b.norm()){
+       V dir=a.normalized();double ratio=a.norm()/b.norm();
+       if(!option("noscale")&&++hl.cnt%45==0&&ratio>.96&&ratio<1.03){
+         hl.scales.push_back(ratio);if(hl.scales.size()>31)hl.scales.pop_front();
+         if(hl.scales.size()>=4){auto q=hl.scales;std::sort(q.begin(),q.end());hl.scale=std::clamp(q[q.size()/2],.98,1.005);}
+       }
+       hl.rate=(dir.dot(b)*(option("noscale")?1.:hl.scale)-a.norm())/elapsed;
+       double w=option("openrate")?1.:std::clamp((fabs(hl.rate)-.007)/.012,0.,1.);
+       if(!option("openrate"))w*=.83+.17*(1.-weak);
+       if(!option("nolong")&&w>0)hl.ds=scalar(dir,hl.rate*dt*w,.005,.90);
+     }
+   }
+   if(jh.eligible&&!option("noheight")&&dt>.07&&dt<.14){
+     hl.trend=project(move).dot(hl.slow);
+     double medium=hl.trend;
+     if(valid&&sd<.006&&hl.groundT>0&&t-hl.groundT<.55&&gap<.012&&(normal-hl.gn).norm()<.011){
+       V d=s.lidar()+dx.head(3)-hl.ground;
+       double err=dist-hl.dist-u.dot(d);
+       if(fabs(err)<.012&&d.norm()<.26){hl.fast=err;medium=.32*err+.68*hl.trend;}
+     }
+     if(fabs(medium)>1e-10)hl.dz=scalar(u,medium,.0012,.45);
+   }
+  }
   shift=dx.head(3).norm();
   return dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
  }
@@ -354,6 +414,12 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
  shift=dx.head(3).norm();return !shadow&&dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
 }
 void Filter::finish(const Pose&s,const M&P,int status){
+ if(option("causal")){
+   if(!hl.log){hl.log=fopen((dir+"/causal.csv").c_str(),"w");fprintf(hl.log,"t,ok,eligible,leg,rate,scale,ds,fast,trend,dz\n");}
+   fprintf(hl.log,"%.9f,%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",t,status,int(jh.eligible),int(fabs(hl.stamp-t)<1e-5),hl.rate,hl.scale,hl.ds,hl.fast,hl.trend,hl.dz);
+   hl.last=s.p;hl.prev=t;
+   if(status&&valid&&jh.eligible&&sd<.006&&gap<.012){hl.ground=s.lidar();hl.gn=s.r*s.b*local;hl.groundT=t;hl.dist=dist;}
+ }
  if(!jh.log){jh.log=fopen((dir+"/online.csv").c_str(),"w");fprintf(jh.log,"t,status,blend,age,dz,step,weak,eligible\n");}
  if(jh.log)fprintf(jh.log,"%.9f,%d,%.10g,%.6g,%.10g,%.10g,%.8g,%d\n",t,status,jh.vel,jh.age,jh.dz,jh.used,weak,int(jh.eligible));
  if(status>0&&valid&&!reject&&jh.eligible&&sd<.006){

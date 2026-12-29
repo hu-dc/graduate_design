@@ -400,6 +400,7 @@ bool sync_packages(MeasureGroup &meas)
 int process_increments = 0;
 
 namespace terrain {
+void observe_leg(double stamp, double x, double y, double z);
 Pose poseOf(const state_ikfom &s){return {s.pos,s.offset_T_L_I,s.vel,s.rot.toRotationMatrix(),s.offset_R_L_I.toRotationMatrix()};}
 static M priorP;
 static state_ikfom beforeLaser;
@@ -1687,6 +1688,7 @@ private:
                     }
                 }
                 if (evaluation.applied) {
+                    const auto &lv=evaluation.message.velocity; terrain::observe_leg(lidar_end_time,lv.x,lv.y,lv.z);
                     kf.change_x(*evaluation.candidate);
                     research::Matrix23d posterior = evaluation.update.covariance;
                     kf.change_P(posterior);
