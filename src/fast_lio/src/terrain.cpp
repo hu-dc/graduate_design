@@ -55,6 +55,13 @@ struct Monitor {
   return now>=seen&&now-seen<.012&&recent.allFinite()&&fabs(recent.norm()-1)<1e-6;
  }
 } mon;
+struct Revisit {
+ std::deque<Patch> history;
+ FILE* log=nullptr;
+ double dz=0,used=0,vel=0,age=0;
+ V weakAxis=V::Zero();
+ bool eligible=false;
+} jh;
 bool assisted=false,ci=false;
 double span=0;
 }
@@ -91,7 +98,7 @@ void Filter::geometry(M& H){
  G.bottomRows(3)/=3.;G.rightCols(3)/=3.;
  SelfAdjointEigenSolver<R> ev(G.topLeftCorner(3,3));
  if(ev.info()!=Success)return;
- V u0=ev.eigenvectors().col(0);weakLambda=ev.eigenvalues()[0];weakYaw=std::atan2(u0.y(),u0.x());
+ V u0=ev.eigenvectors().col(0);jh.weakAxis=u0;weakLambda=ev.eigenvalues()[0];weakYaw=std::atan2(u0.y(),u0.x());
  weak=std::clamp(weakLambda/.018,0.,1.);
  if(option("cut")||option("soft")){
   double gain=option("cut")?double(weakLambda>.005):std::sqrt(weak);
@@ -123,9 +130,10 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
  if(during("missing",time,1.))support=NAN;
  if(option("close"))support=0;
  bool groundOK=contact(support,during("late",time,2.)?.1:0.,during("slide",time,1.));
+ jh.dz=jh.used=jh.vel=jh.age=0;jh.eligible=false;
  t=time;used.assign(cloud.size(),0);cnt=0;active=valid=false;n=0;nis=0;weight=0;shift=0;sd=0;gap=0;dist=0;validity=std::isfinite(support)?support:0;ix=0;normal.setZero();
  assisted=mode.rfind("ci",0)==0;ci=false;span=0;
- if(first||t-lastT>.30||t<=lastT){patches.clear();sm.clear();win.clear();u=up.normalized();origin=u;sum.setZero();last=s.lidar();flat=false;first=false;travel=0;}
+ if(first||t-lastT>.30||t<=lastT){patches.clear();sm.clear();win.clear();u=up.normalized();origin=u;jh.history.clear();sum.setZero();last=s.lidar();flat=false;first=false;travel=0;}
  lastT=t;sum+=integral;
  win.push_back({t,sum,s.v});double sec=mode=="short"?1.2:mode=="long"?3.6:2.4;
  while(win.size()>2&&t-win.front().t>sec+.001)win.pop_front();
@@ -139,8 +147,15 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   V obs=s.r*mon.recent;double dif=(obs-u).norm();
   ci=(dif<.055&&elapsed>.08&&elapsed<.13);
   if(mode.find("gate")!=std::string::npos)ci=ci&&validity>.70;
-  gravityL=mon.recent;av=obs;
+  jh.eligible=ci&&groundOK&&!during("noise",time,.3);
+  V refJ=obs;
+  if(jh.eligible&&!option("novel")&&t-win.front().t>=1.98&&av.allFinite()&&(av-obs).norm()<.04){
+    refJ=(.65*obs+.35*av).normalized();
+    jh.vel=(refJ-obs).norm();
+  }
+  gravityL=s.r.transpose()*refJ;av=refJ;
   spatial.step(s.lidar(),u,av,ci&&groundOK&&!during("noise",time,.3),option("dual"),time);
+  if(option("heightonly")){gravityL=mon.recent;av=obs;}
   if(!option("every")&&spatial.frame%3!=1&&dif<.008&&validity>=.5){ci=false;return;}
   if(!option("dense")&&spatial.frame%3!=1){if(!groundOK)patches.clear();return;}
   if(!ci||!groundOK||mode.find("plane")==std::string::npos||during("noise",time,.3)){
@@ -293,9 +308,39 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
    double k=u.dot(K.block<3,1>(0,2));
    K.col(2).setZero(); K.block<3,1>(0,2)=u*k;
   }
+  if(option("guard")&&weak<1.){
+    V w=jh.weakAxis-u*u.dot(jh.weakAxis);
+    if(w.norm()>.5){
+      w.normalize();
+      K.topRows(3)=(K.topRows(3)-(.8*(1.-weak))*w*(w.transpose()*K.topRows(3))).eval();
+    }
+  }
   if(useSpace)spatial.applied=u.dot(K.block<3,1>(0,n0))*b[n0];
   dx=K*b;M I=M::Identity(23,23)-K*H;
-  Q=I*A*I.transpose()+K*N*K.transpose();shift=dx.head(3).norm();
+  Q=I*A*I.transpose()+K*N*K.transpose();
+  // One bounded scalar height observation after CI, before posterior validation and map insertion.
+  if(jh.eligible&&valid&&sd<.006&&!option("nohist")){
+    double best=.35*.35;
+    V here=s.lidar()+dx.head(3);
+    for(auto it=jh.history.rbegin();it!=jh.history.rend();++it){
+      if(t-it->t<15.)continue;
+      V dr=here-it->p;
+      double horizontal=(dr-u*u.dot(dr)).squaredNorm();
+      if(horizontal>=best||(normal-it->n).norm()>.045)continue;
+      double dz=dist-it->d-.5*(normal+it->n).dot(dr);
+      if(fabs(dz)>=.12)continue;
+      best=horizontal;jh.dz=dz;jh.age=t-it->t;
+    }
+    if(jh.age>0){
+      double v=u.dot(Q.topLeftCorner(3,3)*u);
+      double r=.00010+sd*sd+best*.0001;
+      double k=std::min({.20,v/(v+r),.003/(fabs(jh.dz)+1.e-12)});
+      jh.used=k*jh.dz;dx.head(3)+=u*jh.used;
+      M J=M::Identity(23,23);J.topLeftCorner(3,3)-=k*u*u.transpose();
+      Q=(J*Q*J.transpose()).eval();Q.topLeftCorner(3,3)+=k*k*r*u*u.transpose();
+    }
+  }
+  shift=dx.head(3).norm();
   return dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
  }
  if(!active||joint)return false;
@@ -309,6 +354,12 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
  shift=dx.head(3).norm();return !shadow&&dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
 }
 void Filter::finish(const Pose&s,const M&P,int status){
+ if(!jh.log){jh.log=fopen((dir+"/online.csv").c_str(),"w");fprintf(jh.log,"t,status,blend,age,dz,step,weak,eligible\n");}
+ if(jh.log)fprintf(jh.log,"%.9f,%d,%.10g,%.6g,%.10g,%.10g,%.8g,%d\n",t,status,jh.vel,jh.age,jh.dz,jh.used,weak,int(jh.eligible));
+ if(status>0&&valid&&!reject&&jh.eligible&&sd<.006){
+   jh.history.push_back({s.lidar(),s.r*s.b*local,dist,t,sd*sd});
+   while(!jh.history.empty()&&t-jh.history.front().t>900.)jh.history.pop_front();
+ }
  if(!spatial.out){spatial.out=fopen((dir+"/spatial.csv").c_str(),"w");fprintf(spatial.out,"t,mix,residual,contribution,accepted,ground\n");}
  if(spatial.out)fprintf(spatial.out,"%.9f,%.6g,%.9g,%.9g,%d,%d\n",t,spatial.mix,spatial.residual,spatial.applied,status,int(active));
  if(health)fprintf(health,"%.9f,%.6g,%d,%d,%d,%d,%d,%d,%.9g,%.8g,%.6g,%.6g\n",t,validity,int(active),int(ci),n,status,int(reject),streak,weakLambda,weakYaw,weak,span);
