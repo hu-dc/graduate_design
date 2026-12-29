@@ -29,16 +29,69 @@ double span=0;
 }
 
 R skew(V v){R K;K<<0,-v.z(),v.y(),v.z(),0,-v.x(),-v.y(),v.x(),0;return K;}
+bool safeNoise(const M& Q){
+ if(!Q.allFinite()||Q.rows()==0||Q.rows()!=Q.cols()||!Q.isApprox(Q.transpose(),1.e-11))return false;
+ Eigen::LDLT<M> ld(Q);
+ return ld.info()==Eigen::Success&&ld.vectorD().minCoeff()>1.e-13;
+}
+bool normalOK(const V& u){return u.allFinite()&&fabs(u.norm()-1.)<1.e-6;}
+bool Filter::contact(double support,double latency,bool slip){
+ if(!leg)return true;
+ if(!std::isfinite(support)||support<=0||support>1||!std::isfinite(latency)||latency>.055||latency<0||slip||support<ratio){streak=0;return false;}
+ streak=std::min(streak+1,recovery);return streak>=recovery;
+}
+bool Filter::mapready(const Pose& s)const{
+ return s.lidar().allFinite()&&s.r.allFinite()&&s.b.allFinite()&&s.v.allFinite()&&(!active||(normalOK(axis)&&normalOK(anchor.n)&&normalOK(local)&&std::isfinite(anchor.d)&&std::isfinite(anchor.var)&&anchor.var>0&&cnt>=30&&anchor.p.allFinite()));
+}
+bool Filter::postok(const M& p){
+ if(!p.allFinite()||p.norm()<1.e-15||(p-p.transpose()).norm()>1.e-9*p.norm())return false;
+ if(optimized){
+  Eigen::LLT<M> chol(p);
+  if(chol.info()==Success){pmin=0.;return true;}
+ }
+ pmin=minimum(p);return pmin>=-1.e-10;
+}
+void Filter::rollback(){
+ reject=true;active=valid=false;std::fill(used.begin(),used.end(),0);n=0;shift=0;
+}
+void Filter::geometry(M& H){
+ if(!enabled||H.rows()<5||(!option("weak")&&!option("cut")&&!option("soft")&&!option("spect")))return;
+ Eigen::Matrix<double,6,6> G=H.leftCols(6).transpose()*H.leftCols(6)/H.rows();
+ G.bottomRows(3)/=3.;G.rightCols(3)/=3.;
+ SelfAdjointEigenSolver<R> ev(G.topLeftCorner(3,3));
+ if(ev.info()!=Success)return;
+ V u0=ev.eigenvectors().col(0);weakLambda=ev.eigenvalues()[0];weakYaw=std::atan2(u0.y(),u0.x());
+ weak=std::clamp(weakLambda/.018,0.,1.);
+ if(option("cut")||option("soft")){
+  double gain=option("cut")?double(weakLambda>.005):std::sqrt(weak);
+  H.leftCols(3)=(H.leftCols(3)*(R::Identity()-(1.-gain)*u0*u0.transpose())).eval();
+ }
+}
 Filter::Filter(){
+ variant=getenv("F_VARIANT")?getenv("F_VARIANT"):"";
+ optimized=option("fast");leg=!option("noleg");
+ if(getenv("F_RATIO"))ratio=atof(getenv("F_RATIO"));
+ if(getenv("F_RECOVERY"))recovery=atoi(getenv("F_RECOVERY"));
+ if(getenv("F_FAULT"))fault=getenv("F_FAULT");
+ if(getenv("F_TIME"))startfault=atof(getenv("F_TIME"));
  mode=getenv("D_MODE")?getenv("D_MODE"):"off";dir=getenv("D_DIR")?getenv("D_DIR"):"";
  enabled=mode!="off"&&!dir.empty();audit=getenv("D_AUDIT")&&atoi(getenv("D_AUDIT"));joint=mode=="joint";shadow=mode=="shadow"||mode=="split";
  if(enabled){
+ health=fopen((dir+"/guard.csv").c_str(),"w");
+ fprintf(health,"t,valid_ratio,ground,attitude,rows,accepted,rejected,streak,lambda,axis,weight,span\n");
  stats=fopen((dir+"/terrain.csv").c_str(),"w");
  fprintf(stats,"t,inliers,sd,d,gap,flat,valid,weight,anchor_age,nis,rows,commit,shift,pmin,sym,pre,post,gx,gy,gz,nx,ny,nz,support,dx,dy,dz,split\n");
  }
  if(audit){points=fopen((dir+"/tree.bin").c_str(),"wb");checks=fopen((dir+"/check.csv").c_str(),"w");fprintf(checks,"t,read_error,cov_read_error,publish_error,map_error,added,removed,matched,prior_trace,post_trace\n");}
 }
 void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cloud,const V&integral,double elapsed,double support){
+ const bool backward=(!first&&time<=lastT)||during("back",time,.095);
+ if(backward){patches.clear();win.clear();sm.clear();first=true;streak=0;}
+ reject=false;
+ if(during("zero",time,.5))support=0;
+ if(during("missing",time,1.))support=NAN;
+ if(option("close"))support=0;
+ bool groundOK=contact(support,during("late",time,2.)?.1:0.,during("slide",time,1.));
  t=time;used.assign(cloud.size(),0);cnt=0;active=valid=false;n=0;nis=0;weight=0;shift=0;sd=0;gap=0;dist=0;validity=std::isfinite(support)?support:0;ix=0;normal.setZero();
  assisted=mode.rfind("ci",0)==0;ci=false;span=0;
  if(first||t-lastT>.30||t<=lastT){patches.clear();sm.clear();win.clear();u=up.normalized();origin=u;sum.setZero();last=s.lidar();flat=false;first=false;travel=0;}
@@ -48,18 +101,22 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
  V g=sum-win.front().sum-s.v+win.front().v;g.normalize();
  if(t-win.front().t<sec*.82||(g-u).norm()>.05||!g.allFinite())g=u;
  sm.push_back(g);if(sm.size()>10)sm.pop_front();av.setZero();for(auto&v:sm)av+=v;av.normalize();
+ if(backward||!normalOK(u)||!s.r.allFinite()||!s.lidar().allFinite()){rollback();return;}
  if(assisted){
   if(!mon.read(t)||!u.allFinite())return;
   V obs=s.r*mon.recent;double dif=(obs-u).norm();
   ci=(dif<.055&&elapsed>.08&&elapsed<.13);
   if(mode.find("gate")!=std::string::npos)ci=ci&&validity>.70;
   gravityL=mon.recent;av=obs;
-  if(mode.find("plane")==std::string::npos)return;
+  if(!ci||!groundOK||mode.find("plane")==std::string::npos||during("noise",time,.3)){
+    if(!groundOK)patches.clear();
+    return;
+  }
  }else gravityL=s.r.transpose()*av;V upL=s.b.transpose()*s.r.transpose()*av;
- std::vector<size_t> ids;
+ thread_local std::vector<size_t> ids;ids.clear();
  for(size_t i=0;i<cloud.size();++i){
   auto z=cloud[i].dot(upL);
-  if(z<-.14&&z>-.85&&cloud[i].squaredNorm()<5.76&&i%3!=0)ids.push_back(i);}
+  if(z<-.14&&z>-.85&&cloud[i].squaredNorm()<5.76&&i%3!=0&&(!option("sector")||fabs(cloud[i].y())<1.25))ids.push_back(i);}
  V center=V::Zero();
  for(int step=0;step<4;++step){
   if(ids.size()<30)return;
@@ -72,6 +129,8 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   if(step<3)ids.erase(std::remove_if(ids.begin(),ids.end(),[&](auto i){return fabs(local.dot(cloud[i])+dist)>(step?.018:.04);}),ids.end());
  }
  cnt=ids.size();normal=s.r*s.b*local;gap=(normal-av).norm();if(sd>.009||dist<.18||dist>.66||gap>.82)return;
+ if(!normalOK(normal)||!normalOK(local)||!std::isfinite(sd)||!std::isfinite(dist))return;
+ if(option("break")&&!patches.empty()&&((patches.back().n-normal).norm()>.015||fabs(patches.back().n.dot(s.lidar()-patches.back().p)-(dist-patches.back().d))>.01))patches.clear();
  valid=true;V p=s.lidar();double stride=(p-last).norm();last=p;
  if(!assisted&&win.size()==1&&gap<.015)origin=normal;
  bool next=flat?gap<.014835:gap<.007854;
@@ -98,6 +157,7 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   if(value<cost){best=&*it;cost=value;}
  }
  if(!best||(assisted&&!ci))return;
+ if(option("handoff")&&s.v.dot(p-best->p)<-.018){patches.clear();return;}
  anchor=*best;axis=anchor.n;ref=anchor.n;
  if(mode=="legacy"&&!flat)return;
  if(mode=="strict"&&validity<.8)return;
@@ -110,6 +170,8 @@ void Filter::prepare(double time,const Pose&s,const V&up,const std::vector<V>&cl
   V delta=av-origin;
   if(delta.norm()<.035)axis=(axis-axis.dot(u)*delta).normalized();
  }
+ if(option("sym")){axis=(normal+ref).normalized();if(axis.dot(u)<0)axis=-axis;}
+ if(!normalOK(axis)||!normalOK(ref)||anchor.var<=0||!std::isfinite(anchor.var))return;
  if(mode=="gravitygate"&&(av-u).norm()>.015)return;
  active=true;
  if(mode!="shadow"&&mode!="overlap")for(auto i:ids)used[i]=1;
@@ -144,14 +206,14 @@ void Filter::combine(const Pose&s,M&h,X&y,double variance){
 bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
  if(assisted){
   if(mon.log)fprintf(mon.log,"%.9f,%.9g,%d,%.9g,%.10g,%.10g,%.10g,%.10g,%.10g,%.10g,%.5g\n",t,(av-u).norm(),int(ci),t-mon.seen,av.x(),av.y(),av.z(),u.x(),u.y(),u.z(),span);
-  if(!ci||!P.allFinite()||P.trace()>.10||mode=="cimon")return false;
+  if(!ci||!mapready(s)||!P.allFinite()||P.trace()>.10||mode=="cimon")return false;
   // Generalized covariance intersection for a partial observation with unknown prior correlation.
   n=active?3:2;M H=M::Zero(n,23);X b=X::Zero(n);M N=M::Identity(n,n);
   Eigen::Matrix<double,2,3> U;U.row(0)=u.unitOrthogonal();U.row(1)=u.cross(U.row(0).transpose());
   H.block<2,3>(0,3)=-U*s.r*skew(gravityL);b.head(2)=U*(u-s.r*gravityL);
   // Limit cumulative inflation on unobserved directions. Stop before ill-conditioning.
   const double mix=mode.find("high")!=std::string::npos?.55:mode.find("split")!=std::string::npos?.15:.0007;
-  if(P.trace()>.05||minimum(P)<-1.e-10)return false;
+  if(P.trace()>.05||!postok(P)||P.diagonal().minCoeff()<=0)return false;
   const double stddev=mode.find("strong")!=std::string::npos?.0016:.002;
   N(0,0)=N(1,1)=stddev*stddev;
   if(active){
@@ -160,6 +222,7 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
    b[2]=dist-anchor.d-axis.dot(s.lidar()-anchor.p);
    N(2,2)=9.e-6+anchor.var+sd*sd/cnt+span*span*4.e-6;
   }
+  if(!safeNoise(N))return false;
   if(mode.find("notilt")!=std::string::npos){
     if(!active)return false;
     n=1; H=H.bottomRows(1).eval();b=b.tail(1).eval();N=N.bottomRightCorner(1,1).eval();
@@ -178,7 +241,11 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
   }M S=H*A*H.transpose()+N;
   LDLT<M> decomp(S);if(decomp.info()!=Success||!decomp.isPositive()||!b.allFinite())return false;
   nis=b.dot(decomp.solve(b));if(!std::isfinite(nis)||nis>(active?11.345:9.211))return false;
-  M K=decomp.solve(H*A).transpose();dx=K*b;M I=M::Identity(23,23)-K*H;
+  M K=decomp.solve(H*A).transpose();
+  if(!safeNoise(S))return false;
+  if(option("limit"))K.topRows(2)*=.10;
+  if(option("weak"))K.topRows(2)*=weak;
+  dx=K*b;M I=M::Identity(23,23)-K*H;
   Q=I*A*I.transpose()+K*N*K.transpose();shift=dx.head(3).norm();
   return dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
  }
@@ -193,7 +260,8 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
  shift=dx.head(3).norm();return !shadow&&dx.allFinite()&&Q.allFinite()&&shift<.018&&dx.segment(3,3).norm()<.012;
 }
 void Filter::finish(const Pose&s,const M&P,int status){
- if(valid&&(!active||status||shadow)){
+ if(health)fprintf(health,"%.9f,%.6g,%d,%d,%d,%d,%d,%d,%.9g,%.8g,%.6g,%.6g\n",t,validity,int(active),int(ci),n,status,int(reject),streak,weakLambda,weakYaw,weak,span);
+ if(valid&&!reject&&(!assisted||status)&&(!active||status||shadow)){
   patches.push_back({s.lidar(),s.r*s.b*local,dist,t,std::max(1e-6,(P.topLeftCorner(3,3)*normal).dot(normal))+sd*sd/cnt});
   while(!patches.empty()&&t-patches.front().t>(assisted?110.:mode=="revisit"?900:3.0))patches.pop_front();
  }

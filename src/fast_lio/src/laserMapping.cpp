@@ -402,6 +402,11 @@ int process_increments = 0;
 namespace terrain {
 Pose poseOf(const state_ikfom &s){return {s.pos,s.offset_T_L_I,s.vel,s.rot.toRotationMatrix(),s.offset_R_L_I.toRotationMatrix()};}
 static M priorP;
+static state_ikfom beforeLaser;
+static research::Matrix23d beforeLaserP;
+static bool reserved=false;
+static bool redo_transport=false;
+static void redoLaser(){double runtime=0;kf.update_iterated_dyn_share_modified(LASER_POINT_COV,runtime,redo_transport);}
 static state_ikfom saved;
 static double re=0,ce=0,me=0;
 static int add=0,removeCount=0,matchCount=0;
@@ -427,9 +432,11 @@ void begin(double support){
   if(w.norm()>1e-9)v=Eigen::AngleAxisd(angle,w.normalized())*v;
   acc+=dt*(a.r*v);elapsed+=dt;
  }
- V u(-s.grav[0],-s.grav[1],-s.grav[2]);std::vector<V> cloud;cloud.reserve(feats_down_size);
+ V u(-s.grav[0],-s.grav[1],-s.grav[2]);static std::vector<V> cloud;cloud.clear();cloud.reserve(feats_down_size);
  for(auto&v:*feats_down_body)cloud.emplace_back(v.x,v.y,v.z);
  f.prepare(lidar_end_time,a,u,cloud,acc,elapsed,support);
+ reserved=f.active;
+ if(reserved){beforeLaser=s;beforeLaserP=kf.get_P();}
 }
 void commit(){
  refreshing=false;me=0;add=removeCount=matchCount=0;ids.clear();freeIds.clear();
@@ -449,11 +456,15 @@ void commit(){
     x.S2_Nx_yy(nx,entry.first);s.S2_Mx(mx,v,entry.first);T.block<2,2>(entry.first,entry.first)=nx*mx;
   }
   M q=T*Q*T.transpose();C=.5*(q+q.transpose());
-  f.pmin=terrain::minimum(C);
-  if(f.pmin>=-1e-10&&C.allFinite()&&research::validateLegCandidate(x)){
+  if(f.postok(C)&&f.mapready(poseOf(x))&&research::validateLegCandidate(x)){
     kf.change_x(x);kf.change_P(C);committed=1;
   }
  }
+ if(!committed && f.t==lidar_end_time){
+   f.rollback();
+   if(reserved){kf.change_x(beforeLaser);kf.change_P(beforeLaserP);redoLaser();}
+ }
+ reserved=false;
  state_point=kf.get_x();f.finish(poseOf(state_point),kf.get_P(),committed);
  refreshing=(committed&&f.mode!="stale")||(!f.shadow&&f.active&&f.mode!="stale")||f.mode=="split";
  }
@@ -483,7 +494,7 @@ void map_incremental()
     {
         /* transform to world frame */
         pointBodyToWorld(&(feats_down_body->points[i]), &(feats_down_world->points[i]));
-        if(terrain::refreshing && (terrain::f.mode!="local"||terrain::f.used[i])){
+        if(terrain::refreshing && (!terrain::f.option("local")||terrain::f.used[i])){
             vector<float> d(NUM_MATCH_POINTS);ikdtree.Nearest_Search(feats_down_world->points[i],NUM_MATCH_POINTS,Nearest_Points[i],d);
         }
         /* decide if need add to map */
@@ -856,6 +867,7 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
         /*** Measuremnt: distance to the closest surface/corner ***/
         ekfom_data.h(i) = -norm_p.intensity;
     }
+    if(terrain::f.enabled)terrain::f.geometry(ekfom_data.h_x);
     if(terrain::f.joint) terrain::f.combine(terrain::poseOf(s),ekfom_data.h_x,ekfom_data.h,LASER_POINT_COV);
     if (replay_trace) replay_trace->linearize(ekfom_data.h_x, ekfom_data.h);
     if (scan_geometry) scan_geometry->linearization(ekfom_data.h_x, ekfom_data.h, s.rot.toRotationMatrix());
@@ -1688,6 +1700,7 @@ private:
             if (stage_detail_.enabled() || geometry_active) leg_cov = kf.get_P();
             const bool lidar_update = map_mode_ != "imu_leg" || !at_map_event;
             if(terrain::f.enabled&&startup_.running()&&lidar_update)terrain::begin(leg_fusion_?leg_fusion_->windowStatus(Measures.lidar_beg_time,lidar_end_time).valid_ratio:0.);
+            terrain::redo_transport=lidar_transport_ && static_cast<bool>(leg_fusion_);
             if (lidar_update) kf.update_iterated_dyn_share_modified(
                 LASER_POINT_COV, solve_H_time, lidar_transport_ && static_cast<bool>(leg_fusion_));
             state_point = kf.get_x();
