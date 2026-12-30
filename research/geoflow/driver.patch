@@ -1,0 +1,11 @@
+--- rgbd_inertial.cc
++++ driver.cc
+@@ -174,3 +174,3 @@
+ #ifdef ENABLE_ASYNC
+-    SLAM.TrackRGBDAsync(imRGB, imD, tframe, vImuMeas,vOdomMeas);
++    SLAM.TrackRGBDAsync(imRGB, imD, tframe, vImuMeas,vOdomMeas).get();
+ #else
+@@ -214,2 +214,3 @@
+   // Stop all threads
++  {std::lock_guard<std::mutex> hold(SLAM.mQueueMutex); SLAM.mbfinished=true;} SLAM.NotifyProcessingComplete(); if(SLAM.mTrackThread && SLAM.mTrackThread->joinable()) SLAM.mTrackThread->join();
+   SLAM.Shutdown(std::string(argv[3]));

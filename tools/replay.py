@@ -21,7 +21,7 @@ def main():
     cfg = json.loads((ROOT/'tools/frontend.json').read_text())
     mode = cfg['mode'] + ('openrate' if args.open_rate else '')
     env = dict(os.environ, **cfg['controls'])
-    env.update(ROS_LOCALHOST_ONLY='1', ROS_LOG_DIR=str(out/'ros'), D_MODE=mode, E_MODE=mode,
+    env.update(Q_HORIZONTAL='g', ROS_LOCALHOST_ONLY='1', ROS_LOG_DIR=str(out/'ros'), D_MODE=mode, E_MODE=mode,
                D_DIR=str(out), D_AUDIT='1', F_VARIANT=mode[3:], E_VQF=str(out/'vqf.bin'))
     out.mkdir(parents=True, exist_ok=False)
     side(inp, out)
