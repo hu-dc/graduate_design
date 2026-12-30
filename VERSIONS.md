@@ -22,3 +22,4 @@
 | 几何自适应与核验回环 | [adaptive-loop](https://github.com/hu-dc/graduate_design/tree/adaptive-loop) | [adaptive-loop-v1.0.0](https://github.com/hu-dc/graduate_design/tree/adaptive-loop-v1.0.0) |
 | [配对里程计评测](results/paired/README.md) | [paired-odometry](https://github.com/hu-dc/graduate_design/tree/paired-odometry) | [paired-odometry-v1.0.0](https://github.com/hu-dc/graduate_design/tree/paired-odometry-v1.0.0) |
 | [原生回环与全局轨迹](results/global-loops/README.md) | [global-loops](https://github.com/hu-dc/graduate_design/tree/global-loops) | [global-loops-v1.0.0](https://github.com/hu-dc/graduate_design/tree/global-loops-v1.0.0) |
+| [融合消融与交互](results/fusion-ablation/README.md) | [fusion-ablation](https://github.com/hu-dc/graduate_design/tree/fusion-ablation) | [fusion-ablation-v1.0.0](https://github.com/hu-dc/graduate_design/tree/fusion-ablation-v1.0.0) |
