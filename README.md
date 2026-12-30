@@ -1,5 +1,9 @@
 # 四足机器人激光惯性 SLAM · 自适应位移融合与反向回环
 
+**原生回环与全局轨迹 · global-loops-v1.0.0**　[复算说明](results/global-loops/README.md) · [结果与限制](results/global-loops/report.md)
+
+保留冻结算法。反向核验回环在主实验弱几何四包均改善，四包同向回访均未触发。完整系统与前端消融分开报告。
+
 **配对里程计评测 · paired-odometry-v1.0.0**　[同输入前端与运动学消融](results/paired/README.md) · [逐场景结果和局限](results/paired/report.md)
 
 本版保留下述估计器与参数，按共同时间窗评估无回环前端。八个条件下融合前端整段三维误差均较低，但部分短时精度与跨模态结果由其他方案领先。
