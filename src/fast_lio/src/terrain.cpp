@@ -389,6 +389,39 @@ bool Filter::solve(const Pose&s,const M&P,X&dx,M&Q){
        if(!option("nolong")&&w>0)hl.ds=scalar(dir,hl.rate*dt*w,.005,.90);
      }
    }
+
+   // Position-only pseudo-observation in the gravity-orthogonal plane.
+   // Use pre-correction increments to avoid integrating our own adjustments.
+   const char* qmode=std::getenv("Q_HORIZONTAL");
+   if(qmode && *qmode!='0'){
+     V a=V::Zero(),b=V::Zero(),step=V::Zero();
+     int count=0;double path=0,elapsed=0,weight=0,error=0;
+     for(auto it=hl.window.rbegin();it!=hl.window.rend()&&elapsed<3.95;++it){
+       if(!(it->dt>.07&&it->dt<.14))break;
+       elapsed+=it->dt;
+       if(!it->ok)continue;
+       a+=project(it->move);b+=project(it->leg);path+=project(it->leg).norm();++count;
+     }
+     if(usable&&count>=32&&elapsed>=3.95&&path>.42&&b.norm()>.93*path&&a.dot(b)>.86*a.norm()*b.norm()){
+       V axis=b.normalized();
+       V residual=b*hl.scale-a;
+       if(*qmode=='d')residual=axis*axis.dot(residual);
+       error=residual.norm();
+       weight=*qmode=='a'?1.:std::clamp((error-.035)/.060,0.,.96);
+       if(error>1e-8 && weight>0){
+         V gain_input=weight*residual/count;
+         // Avoid double counting the frozen longitudinal step.
+         if(a.norm()>1e-8)gain_input-=a.normalized()*hl.ds;
+         double norm=gain_input.norm();
+         if(norm>1e-8){
+           V dir=gain_input/norm;
+           step=dir*scalar(dir,norm,.005,.86);
+         }
+       }
+     }
+     static FILE* audit_q=fopen((dir+"/horizontal.csv").c_str(),"w");
+     fprintf(audit_q,"%.9f,%d,%d,%.9g,%.9g,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g\n",t,int(usable),count,error,weight,step.x(),step.y(),step.z(),u.dot(step),Q.diagonal().minCoeff(),Q.trace());
+   }
    if(jh.eligible&&!option("noheight")&&dt>.07&&dt<.14){
      hl.trend=project(move).dot(hl.slow);
      double medium=hl.trend;
