@@ -1,5 +1,9 @@
 # 四足机器人激光惯性 SLAM · 自适应位移融合与反向回环
 
+**腿式融合原生回环复核 · native-leg-loops-v1.0.0**　[复算说明](results/native-leg-loops/README.md) · [结果与限制](results/native-leg-loops/report.md)
+
+保持算法参数冻结。复用仿真包核对原作者 KILO 回环开关。原生默认组与子图间隔诊断分列。
+
 **独立布局泛化 · unseen-layouts-v1.0.0**　[复算说明](results/unseen-layouts/README.md) · [结果与限制](results/unseen-layouts/report.md)
 
 保持算法参数冻结。对三种新布局各采集两个种子，按同包共同窗评价前端与全局轨迹，保留跨模态失败。
