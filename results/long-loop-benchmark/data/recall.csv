@@ -1,0 +1,10 @@
+stratum,events,eligible,native,native_recall,eligible_recall,safe,ours,ours_recall
+all,24,24,19,0.7916666666666666,0.7916666666666666,19,5,0.20833333333333334
+same,8,8,8,1.0,1.0,8,0,0.0
+reverse,16,16,11,0.6875,0.6875,11,5,0.3125
+cross,0,0,0,,,0,0,
+industrial,4,4,4,1.0,1.0,4,0,0.0
+parking,4,4,0,0.0,0.0,0,0,0.0
+undulating,4,4,3,0.75,0.75,3,4,1.0
+tunnel,4,4,4,1.0,1.0,4,0,0.0
+logistics,8,8,8,1.0,1.0,8,1,0.125

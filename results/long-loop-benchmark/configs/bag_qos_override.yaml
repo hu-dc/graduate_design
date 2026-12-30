@@ -1,0 +1,19 @@
+# Humble gazebo sensor plugins publish with SensorDataQoS (best effort). `ros2 bag
+# record` subscribes RELIABLE by default, so /sim/body_imu produced 0 messages in
+# every week-8 recording attempt while FAST-LIO (best-effort subscriber) received
+# it fine. Overriding the subscription reliability fixes the recording.
+/sim/body_imu:
+  reliability: best_effort
+  durability: volatile
+  history: keep_last
+  depth: 200
+/utlidar/cloud:
+  reliability: best_effort
+  durability: volatile
+  history: keep_last
+  depth: 50
+/utlidar/imu:
+  reliability: best_effort
+  durability: volatile
+  history: keep_last
+  depth: 500

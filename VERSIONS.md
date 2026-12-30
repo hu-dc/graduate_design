@@ -25,3 +25,4 @@
 | [融合消融与交互](results/fusion-ablation/README.md) | [fusion-ablation](https://github.com/hu-dc/graduate_design/tree/fusion-ablation) | [fusion-ablation-v1.0.0](https://github.com/hu-dc/graduate_design/tree/fusion-ablation-v1.0.0) |
 | [独立布局泛化](results/unseen-layouts/README.md) | [unseen-layouts](https://github.com/hu-dc/graduate_design/tree/unseen-layouts) | [unseen-layouts-v1.0.0](https://github.com/hu-dc/graduate_design/tree/unseen-layouts-v1.0.0) |
 | [腿式融合原生回环复核](results/native-leg-loops/README.md) | [native-leg-loops](https://github.com/hu-dc/graduate_design/tree/native-leg-loops) | [native-leg-loops-v1.0.0](https://github.com/hu-dc/graduate_design/tree/native-leg-loops-v1.0.0) |
+| [长距离原生回环对照](results/long-loop-benchmark/README.md) | [long-loop-benchmark](https://github.com/hu-dc/graduate_design/tree/long-loop-benchmark) | [long-loop-benchmark-v1.0.0](https://github.com/hu-dc/graduate_design/tree/long-loop-benchmark-v1.0.0) |

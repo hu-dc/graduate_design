@@ -1,5 +1,9 @@
 # 四足机器人激光惯性 SLAM · 自适应位移融合与反向回环
 
+**长距离原生回环对照 · long-loop-benchmark-v1.0.0**　[复核说明](results/long-loop-benchmark/README.md) · [同包结果与失败案例](results/long-loop-benchmark/report.md)
+
+五类仿真场景、十个独立录制包。保持原生子图编号差和两套算法参数冻结。
+
 **腿式融合原生回环复核 · native-leg-loops-v1.0.0**　[复算说明](results/native-leg-loops/README.md) · [结果与限制](results/native-leg-loops/report.md)
 
 保持算法参数冻结。复用仿真包核对原作者 KILO 回环开关。原生默认组与子图间隔诊断分列。
