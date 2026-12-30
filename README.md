@@ -1,5 +1,9 @@
 # 四足机器人激光惯性 SLAM · 自适应位移融合与反向回环
 
+**配对里程计评测 · paired-odometry-v1.0.0**　[同输入前端与运动学消融](results/paired/README.md) · [逐场景结果和局限](results/paired/report.md)
+
+本版保留下述估计器与参数，按共同时间窗评估无回环前端。八个条件下融合前端整段三维误差均较低，但部分短时精度与跨模态结果由其他方案领先。
+
 **Adaptive Loop · v1.0.0**　[算法版本目录](VERSIONS.md) · [仿真结果与失败样本](results/benchmark/README.md) · [GeoFlow-SLAM 适配](research/geoflow/README.md)
 
 研究颠簸路面和几何退化下的 Go2 定位。仅验证仿真回放。激光、惯性、关节和足力用于估计，真值只用于评价。

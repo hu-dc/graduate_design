@@ -20,3 +20,4 @@
 | 几何自适应融合 | [geometry-weighted](https://github.com/hu-dc/graduate_design/tree/geometry-weighted) | [geometry-weighted-v1.0](https://github.com/hu-dc/graduate_design/tree/geometry-weighted-v1.0) |
 | 几何与残差混合权重 | [residual-blend](https://github.com/hu-dc/graduate_design/tree/residual-blend) | [residual-blend-v1.0](https://github.com/hu-dc/graduate_design/tree/residual-blend-v1.0) |
 | 几何自适应与核验回环 | [adaptive-loop](https://github.com/hu-dc/graduate_design/tree/adaptive-loop) | [adaptive-loop-v1.0.0](https://github.com/hu-dc/graduate_design/tree/adaptive-loop-v1.0.0) |
+| [配对里程计评测](results/paired/README.md) | [paired-odometry](https://github.com/hu-dc/graduate_design/tree/paired-odometry) | [paired-odometry-v1.0.0](https://github.com/hu-dc/graduate_design/tree/paired-odometry-v1.0.0) |
