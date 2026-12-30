@@ -1,0 +1,13 @@
+method,reference,group,n,excluded,win,tie,loss,gain_mm
+closed,on,all,1,2,1,0,0,404.65655696784864
+closed,on,rough,1,1,1,0,0,404.65655696784864
+closed,on,weak,0,2,0,0,0,
+closed,on,both,0,1,0,0,0,
+closed,off,all,1,2,1,0,0,306.5983228880603
+closed,off,rough,1,1,1,0,0,306.5983228880603
+closed,off,weak,0,2,0,0,0,
+closed,off,both,0,1,0,0,0,
+on,off,all,1,2,0,0,1,-98.05823407978835
+on,off,rough,1,1,0,0,1,-98.05823407978835
+on,off,weak,0,2,0,0,0,
+on,off,both,0,1,0,0,0,

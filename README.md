@@ -1,5 +1,9 @@
 # 四足机器人激光惯性 SLAM · 自适应位移融合与反向回环
 
+**独立布局泛化 · unseen-layouts-v1.0.0**　[复算说明](results/unseen-layouts/README.md) · [结果与限制](results/unseen-layouts/report.md)
+
+保持算法参数冻结。对三种新布局各采集两个种子，按同包共同窗评价前端与全局轨迹，保留跨模态失败。
+
 **融合消融与交互 · fusion-ablation-v1.0.0**　[复算说明](results/fusion-ablation/README.md) · [结果与限制](results/fusion-ablation/report.md)
 
 保持算法参数冻结。分别核查腿速、水平权重、历史高度更新与回环门控，比较两种前端的回环收益。主弱几何改善明显，未证实稳定正交互。

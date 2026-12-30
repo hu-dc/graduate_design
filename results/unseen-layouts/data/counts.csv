@@ -1,0 +1,13 @@
+run,mode,budget,labels,hits,edges,missing,bad,fp,gray
+dock0,closed,40,28,10,14,0,0,0,0
+dock0,fixed_loop,40,28,10,14,0,0,0,0
+dock1,closed,40,28,10,14,0,0,0,0
+dock1,fixed_loop,40,28,10,14,0,0,0,0
+flume0,closed,27,0,0,0,0,0,0,0
+flume0,fixed_loop,27,0,0,0,0,0,0,0
+flume1,closed,27,0,0,0,0,0,0,0
+flume1,fixed_loop,27,0,0,0,0,0,0,0
+vault0,closed,41,29,10,15,0,0,0,0
+vault0,fixed_loop,41,29,10,15,0,0,0,0
+vault1,closed,41,29,10,15,0,0,0,0
+vault1,fixed_loop,41,29,10,15,0,0,0,0
